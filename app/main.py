@@ -2,27 +2,83 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
 
 from dotenv import load_dotenv
-from fastapi import Cookie, Depends, FastAPI, HTTPException, Response
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi import Cookie, Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 load_dotenv()
 
 from . import auth, coach, db, equipment, fitatu, gym, settings as settings_module, withings
+from . import v2
+from .v2 import i18n, scheduler
 from .garmin import auth as garmin_auth, sync as garmin_sync
+from .v2 import coach as v2_coach, core as v2_core, training as v2_training
+from .v2 import labs as v2_labs, performance as v2_performance
+from .v2 import push as v2_push
+from .v2 import gymlab as v2_gymlab, plan as v2_plan, sleep as v2_sleep, targets as v2_targets
 
 db.conn()
 settings_module.sync_env_from_disk()
 
-app = FastAPI(title="health-coach")
+@asynccontextmanager
+async def _lifespan(_: FastAPI):
+    task = asyncio.create_task(scheduler.loop(v2_core.post_sync)) if scheduler.enabled() else None
+    yield
+    if task:
+        task.cancel()
+
+
+app = FastAPI(title="health-coach", lifespan=_lifespan)
 STATIC_DIR = Path(__file__).parent / "static"
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+WEB_DIR = Path(__file__).parent.parent / "web" / "dist"
+
+v2.init()
+for _router in (
+    v2_core.router, v2_coach.router, v2_gymlab.router, v2_training.router, v2_plan.router, v2_targets.router, v2_sleep.router,
+    v2_performance.router, v2_labs.router, v2_push.router,
+):
+    app.include_router(_router, prefix="/api/v2")
+
+_PUBLIC_PATHS = {"/api/health", "/api/withings/callback"}
+_LOCAL_CLIENTS = {"127.0.0.1", "::1", "testclient"}  # without a password, this Mac only
+
+
+@app.middleware("http")
+async def require_session(request: Request, call_next):
+    """The app is reachable over Wi-Fi: health data must not be readable without a session."""
+    token = i18n.set_lang(i18n.from_request(request))  # for this request only
+    try:
+        return await _guard(request, call_next)
+    finally:
+        i18n.reset(token)
+
+
+async def _guard(request: Request, call_next):
+    path = request.url.path
+    client = request.client.host if request.client else ""
+    if auth.is_open_mode() and client not in _LOCAL_CLIENTS:
+        return JSONResponse(
+            {"detail": i18n.tr("Ustaw APP_PASSWORD w .env i zrestartuj serwer, żeby wejść z sieci.",
+                               "Set APP_PASSWORD in .env and restart the server to connect over the network.")},
+            status_code=403
+        )
+    if (
+        path.startswith("/api/")
+        and path not in _PUBLIC_PATHS
+        and not path.startswith("/api/auth/")
+        and not auth.is_token_valid(request.cookies.get(auth.COOKIE_NAME))
+    ):
+        return JSONResponse({"detail": i18n.tr("Wymagane logowanie", "Sign-in required")}, status_code=401)
+    return await call_next(request)
 
 
 # ---------------------------------------------------------------------------
@@ -115,7 +171,8 @@ class EvalRequest(BaseModel):
 
 @app.get("/")
 def index() -> FileResponse:
-    return FileResponse(STATIC_DIR / "index.html")
+    built = WEB_DIR / "index.html"
+    return FileResponse(built if built.exists() else STATIC_DIR / "index.html")
 
 
 @app.get("/api/health")
@@ -221,9 +278,22 @@ def garmin_sync_endpoint(req: SyncRequest) -> dict:
     return garmin_sync.sync_all(days=req.days)
 
 
+@app.post("/api/garmin/enrich", dependencies=[Depends(auth.require_auth)])
+def garmin_enrich_endpoint(req: SyncRequest) -> dict:
+    """Backfill detailed data (HR stream, splits, zones, weather) for activities missing it."""
+    if not garmin_auth.is_logged_in():
+        raise HTTPException(status_code=400, detail="Garmin not logged in")
+    return garmin_sync.enrich_activity_details(days=req.days)
+
+
 @app.get("/api/garmin/activities")
 def garmin_activities(limit: int = 50) -> dict:
     return {"items": garmin_sync.recent_activities(limit=limit)}
+
+
+@app.get("/api/garmin/activity/{activity_id}/laps")
+def garmin_activity_laps(activity_id: int) -> dict:
+    return {"items": garmin_sync.activity_laps(activity_id)}
 
 
 @app.get("/api/garmin/daily")
@@ -430,3 +500,8 @@ def coach_history(kind: Optional[str] = None, limit: int = 20) -> dict:
 @app.get("/api/coach/provider")
 def coach_provider() -> dict:
     return coach.provider_info()
+
+
+# Built PWA assets (manifest, icons, hashed bundles). Mounted last so API routes win.
+if WEB_DIR.exists():
+    app.mount("/", StaticFiles(directory=str(WEB_DIR)), name="web")

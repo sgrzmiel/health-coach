@@ -102,8 +102,12 @@
     <div class="card">
       <div class="row spaced">
         <h3>Aktywno&#347;ci z Garmina</h3>
-        <button id="reload-activities" class="secondary">Od&#347;wie&#380;</button>
+        <div class="row" style="gap:8px">
+          <button id="enrich-activities" class="secondary" title="Doci&#261;gnij strefy HR, splity, dryf t&#281;tna i pogod&#281; dla aktywno&#347;ci bez szczeg&#243;&#322;&#243;w">Doci&#261;gnij szczeg&#243;&#322;y</button>
+          <button id="reload-activities" class="secondary">Od&#347;wie&#380;</button>
+        </div>
       </div>
+      <span id="enrich-status" class="muted" style="display:none;font-size:12px"></span>
       <div id="all-activities"><div class="muted">&#8213;</div></div>
     </div>
   </section>

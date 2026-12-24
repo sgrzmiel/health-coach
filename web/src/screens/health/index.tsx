@@ -1,0 +1,71 @@
+import { t } from "../../i18n";
+import { api } from "../../api";
+import { Card, Empty, Icon, Loading, Segmented, useLoad } from "../../ui";
+import { Monitor } from "../perf/parts";
+import Trend from "../Trend";
+import BloodPressure, { BpEntry, BpSummary } from "./BloodPressure";
+import Labs, { isOut, LAB_ADVICE } from "./Labs";
+
+const SEGMENTS = [
+  { value: "przeglad", label: t("Przegląd") },
+  { value: "cisnienie", label: t("Ciśnienie") },
+  { value: "badania", label: t("Badania") },
+  { value: "trendy", label: t("Trendy") },
+];
+
+export default function Health({ sub }: { sub: string }) {
+  const segment = SEGMENTS.some((s) => s.value === sub) ? sub : "przeglad";
+  return (
+    <div>
+      <header className="top">
+        <div><p className="kicker">{t("Twój obraz zdrowia")}</p><h1>{t("Zdrowie")}</h1></div>
+      </header>
+      <div className="seg-row">
+        <Segmented label={t("Sekcja zdrowia")} className="tight" value={segment} onChange={(v) => { location.hash = v === "przeglad" ? "#/zdrowie" : `#/zdrowie/${v}`; }} options={SEGMENTS} />
+      </div>
+      <div className="page" key={segment}>
+        {segment === "przeglad" && <Overview />}
+        {segment === "cisnienie" && <BloodPressure />}
+        {segment === "badania" && <Labs />}
+        {segment === "trendy" && <Trend />}
+      </div>
+    </div>
+  );
+}
+
+const More = ({ to, label }: { to: string; label: string }) => <a className="link" href={to}>{label}<Icon name="chevron" size={14} /></a>;
+
+function Overview() {
+  const perf = useLoad(() => api.performance());
+  const bp = useLoad(() => api.bp(30));
+  const labs = useLoad(api.labs);
+  const flagged = labs.data?.groups.flatMap((g) => g.items).filter(isOut) ?? [];
+  const lastReport = labs.data?.reports.map((r) => r.date).sort().pop();
+
+  return (
+    <div className="cols">
+      <div className="col">
+        {perf.data ? <Monitor items={perf.data.monitor} /> : <Card title={t("Monitor zdrowia")}>{perf.error ? <Empty icon="info">{perf.error}</Empty> : <Loading error={null} retry={perf.reload} />}</Card>}
+      </div>
+      <div className="col">
+        <Card title={t("Ciśnienie")} action={<More to="#/zdrowie/cisnienie" label={t("Historia")} />}>
+          {bp.data ? (
+            <>
+              <BpSummary d={bp.data} />
+              <div style={{ marginTop: 12 }}><BpEntry onSaved={bp.reload} /></div>
+            </>
+          ) : <Empty icon="heart">{bp.error ?? t("Wczytuję…")}</Empty>}
+        </Card>
+        <Card title={t("Badania")} action={<More to="#/zdrowie/badania" label={t("Wszystkie")} />}>
+          {!labs.data ? <Empty icon="list">{labs.error ?? t("Wczytuję…")}</Empty> : !lastReport ? <Empty icon="list">{t("Nie ma jeszcze wyników badań.")}</Empty> : (
+            <>
+              <p className="big">{labs.data.out_of_range}<small>{t("poza zakresem laboratorium")}</small></p>
+              <p className="muted">{flagged.length ? flagged.slice(0, 3).map((x) => x.name).join(", ") + (flagged.length > 3 ? ` ${t("i {n} inne", { n: flagged.length - 3 })}` : "") : t("Ostatnie wyniki w zakresach.")}</p>
+              {flagged.length > 0 && <p className="muted tiny" style={{ marginTop: 6 }}>{LAB_ADVICE}</p>}
+            </>
+          )}
+        </Card>
+      </div>
+    </div>
+  );
+}

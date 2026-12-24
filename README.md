@@ -1,52 +1,27 @@
-# health-coach
+# health-coach (v2)
 
-Osobisty asystent treningowo-zdrowotny. Pobiera dane z Garmin Connect, Withings i Fitatu,
-zapisuje je lokalnie (SQLite) i udostępnia coacha opartego o LLM (Anthropic Claude lub lokalny
-Ollama jako fallback) przez prosty interfejs web (FastAPI).
-
-## Funkcje
-
-- Synchronizacja aktywności i danych dziennych z Garmin Connect.
-- Pomiary masy / składu ciała z Withings.
-- Dane żywieniowe z Fitatu.
-- Coach LLM: analiza sesji, plany treningowe, rekomendacje żywieniowe i regeneracyjne.
-
-## Wymagania
-
-- Python 3.11+
-- Konto Garmin Connect, (opcjonalnie) Withings i Fitatu
-- Klucz API Anthropic **lub** lokalny Ollama
-
-## Instalacja
-
-```bash
-pip install -r requirements.txt
-```
-
-## Konfiguracja
-
-1. Skopiuj `.env.example` do `.env` i uzupełnij wartości:
-   ```bash
-   cp .env.example .env
-   ```
-2. Skopiuj szablon profilu i dostosuj do siebie:
-   ```bash
-   cp prompts/profile.example.md prompts/profile.md
-   ```
-
-> `.env`, `prompts/profile.md`, baza `health.db*` oraz katalog `data/` są ignorowane przez git —
-> zawierają dane osobowe i poświadczenia. Nigdy ich nie commituj.
+Osobisty tracker zdrowia i coach: Garmin, Withings, Fitatu, czat o jedzeniu i treningu (Claude / Ollama / DeepSeek),
+waga i deficyt, gotowość i plan siłowy. FastAPI + SQLite, interfejs PWA (React) w `web/`.
 
 ## Uruchomienie
 
 ```bash
-uvicorn app.main:app --reload
+python3.13 -m venv .venv && .venv/bin/pip install -r requirements.txt
+(cd web && npm install && npm run build)
+.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-Aplikacja wystartuje domyślnie na `http://localhost:8000`.
+- Na Macu: http://localhost:8000. Na iPhonie (to samo Wi-Fi): `http://<IP Maca>:8000`, potem Udostępnij → Do ekranu początkowego.
+- Logowanie hasłem `APP_PASSWORD` z `.env`. Przy dostępie z sieci ustaw długie hasło; połączenie to zwykłe HTTP.
+- Synchronizacja źródeł: przycisk w aplikacji oraz automatycznie co 6 h, gdy serwer działa (`HC_AUTOSYNC=0` wyłącza).
+- DeepSeek: dodaj `DEEPSEEK_API_KEY` w `.env` i wybierz go w Ustawieniach (dane zdrowotne trafią do tego dostawcy).
 
-## Struktura
+## Autostart (macOS)
 
-- `app/` - backend FastAPI, integracje (garmin / withings / fitatu), coach LLM, DB.
-- `app/static/` - frontend (HTML/CSS/JS).
-- `prompts/` - prompty coacha (profil użytkownika trzymany lokalnie).
+Restart po zmianie `.env` lub kodu: `launchctl kickstart -k gui/$(id -u)/local.health-coach`.
+Wyłączenie: `launchctl bootout gui/$(id -u)/local.health-coach` i usunięcie pliku z `~/Library/LaunchAgents/`.
+
+## Rozwój
+
+`.venv/bin/pytest`, `cd web && npm run dev` (proxy na :8000), `npm run dev:mock` (dane sztuczne).
+Dokumenty: `docs/STATUS.md`, `docs/DECISIONS.md`, `docs/ARCHITECTURE.md`. Stary interfejs: `app/static/` (używany tylko bez `web/dist`).

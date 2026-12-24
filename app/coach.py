@@ -17,6 +17,7 @@ import httpx
 from pydantic import BaseModel, Field
 
 from . import db, equipment, gym, fitatu
+from .v2 import i18n
 from .garmin import sync as garmin_sync
 
 PROMPT_DIR = Path(__file__).parent.parent / "prompts"
@@ -38,6 +39,10 @@ def _profile() -> str:
 
 
 def _system(prompt_file: str) -> str:
+    return _system_base(prompt_file) + i18n.tr("", "\n\n## Language\nThe app is set to English: write every text field in English.")
+
+
+def _system_base(prompt_file: str) -> str:
     base = (PROMPT_DIR / prompt_file).read_text()
     profile = _profile()
     if profile:
@@ -210,18 +215,21 @@ def _chat_ollama(system: str, user: str, schema: Type[T], max_tokens: int = 4096
         r.raise_for_status()
     except httpx.TimeoutException:
         raise RuntimeError(
-            f"Ollama timeout (300s) — model {model} nie odpowiada. "
-            "Sprawdz 'ollama ps', jesli wisi: zrestartuj Ollama."
+            i18n.tr(f"Ollama timeout (300s) — model {model} nie odpowiada. "
+                    "Sprawdz 'ollama ps', jesli wisi: zrestartuj Ollama.",
+                    f"Ollama timeout (300s) — model {model} is not responding. "
+                    "Check 'ollama ps'; if it hangs, restart Ollama.")
         )
     except httpx.ConnectError:
-        raise RuntimeError(f"Ollama nie odpowiada pod {base} — czy serwer jest uruchomiony? (ollama serve)")
+        raise RuntimeError(i18n.tr(f"Ollama nie odpowiada pod {base} — czy serwer jest uruchomiony? (ollama serve)",
+                                   f"Ollama is not responding at {base} — is the server running? (ollama serve)"))
     except httpx.HTTPStatusError as exc:
         raise RuntimeError(f"Ollama HTTP {exc.response.status_code}: {exc.response.text[:300]}")
 
     data = r.json()
     content = (data.get("message") or {}).get("content", "")
     if not content:
-        raise RuntimeError(f"Ollama: pusta odpowiedz. done_reason={data.get('done_reason')}")
+        raise RuntimeError(i18n.tr("Ollama: pusta odpowiedz.", "Ollama: empty response.") + f" done_reason={data.get('done_reason')}")
 
     # Strip markdown fences if model wrapped output
     stripped = content.strip()
@@ -231,7 +239,7 @@ def _chat_ollama(system: str, user: str, schema: Type[T], max_tokens: int = 4096
     try:
         raw = json.loads(stripped)
     except json.JSONDecodeError as exc:
-        raise RuntimeError(f"Ollama: niepoprawny JSON: {exc}\n{stripped[:400]}")
+        raise RuntimeError(i18n.tr("Ollama: niepoprawny JSON", "Ollama: invalid JSON") + f": {exc}\n{stripped[:400]}")
 
     return schema.model_validate(raw)
 
@@ -254,6 +262,8 @@ def _activities_ctx(days: int = 28) -> list[dict]:
             "distance_km": round((r["distance_m"] or 0) / 1000.0, 2) if r["distance_m"] else None,
             "avg_hr": int(r["avg_hr"]) if r["avg_hr"] else None,
             "max_hr": int(r["max_hr"]) if r["max_hr"] else None,
+            "hr_drift_pct": r["hr_drift_pct"],
+            "avg_pace_min_per_km": round(r["avg_pace_min_per_km"], 2) if r["avg_pace_min_per_km"] else None,
             "training_load": r["training_load"],
             "calories": int(r["calories"]) if r["calories"] else None,
         }
@@ -372,10 +382,10 @@ def generate_plan() -> dict:
 def _render_plan(p: PlanResponse) -> str:
     lines = []
     if p.diagnosis:
-        lines += ["== DIAGNOZA ==", *[f"- {d}" for d in p.diagnosis], ""]
+        lines += [i18n.tr("== DIAGNOZA ==", "== DIAGNOSIS =="), *[f"- {d}" for d in p.diagnosis], ""]
     if p.issues:
-        lines += ["== BLEDY / RYZYKA ==", *[f"- {d}" for d in p.issues], ""]
-    lines.append("== PLAN 7 DNI ==")
+        lines += [i18n.tr("== BLEDY / RYZYKA ==", "== MISTAKES / RISKS =="), *[f"- {d}" for d in p.issues], ""]
+    lines.append(i18n.tr("== PLAN 7 DNI ==", "== 7-DAY PLAN =="))
     for day in p.plan:
         lines.append(f"\n[{day.day}] {day.focus}")
         if day.intent:
@@ -426,12 +436,12 @@ def generate_gym_session() -> dict:
 
     parsed = _chat(system, user_msg, GymSessionPlan, max_tokens=3000, high_effort=True)
     model = _get_model()
-    lines = [parsed.rationale, "", "== ROZGRZEWKA ==", parsed.warmup, "", "== CWICZENIA =="]
+    lines = [parsed.rationale, "", i18n.tr("== ROZGRZEWKA ==", "== WARM-UP =="), parsed.warmup, "", i18n.tr("== CWICZENIA ==", "== EXERCISES ==")]
     for ex in parsed.exercises:
         w = f" @ {ex.weight_kg} kg" if ex.weight_kg else " (BW)"
         note = f"  ({ex.notes})" if ex.notes else ""
         lines.append(f"• {ex.name}: {ex.sets}×{ex.reps}{w}{note}")
-    lines += ["", "== SCHLODZENIE ==", parsed.cooldown]
+    lines += ["", i18n.tr("== SCHLODZENIE ==", "== COOL-DOWN =="), parsed.cooldown]
     text = "\n".join(lines)
     payload = parsed.model_dump()
     _save_response("gym-session", model, payload, text)
@@ -467,14 +477,29 @@ def evaluate_workout(kind: str, item_id: int) -> dict:
             "sport": raw.get("sport"),
             "name": raw.get("name"),
             "duration_min": round((raw["duration_s"] or 0) / 60.0, 1) if raw.get("duration_s") else None,
+            "moving_min": round((raw["moving_duration_s"] or 0) / 60.0, 1) if raw.get("moving_duration_s") else None,
             "distance_km": round((raw["distance_m"] or 0) / 1000.0, 2) if raw.get("distance_m") else None,
             "avg_hr": int(raw["avg_hr"]) if raw.get("avg_hr") else None,
             "max_hr": int(raw["max_hr"]) if raw.get("max_hr") else None,
+            "min_hr": int(raw["min_hr"]) if raw.get("min_hr") else None,
+            "hr_drift_pct": raw.get("hr_drift_pct"),
+            "avg_pace_min_per_km": round(raw["avg_pace_min_per_km"], 2) if raw.get("avg_pace_min_per_km") else None,
+            "avg_cadence": raw.get("avg_cadence"),
+            "avg_power": raw.get("avg_power"),
+            "norm_power": raw.get("norm_power"),
+            "avg_respiration": raw.get("avg_respiration"),
+            "elevation_gain_m": raw.get("elevation_gain_m"),
             "training_load": raw.get("training_load"),
             "calories": int(raw["calories"]) if raw.get("calories") else None,
             "training_effect_aerobic": raw.get("training_effect_aerobic"),
             "training_effect_anaerobic": raw.get("training_effect_anaerobic"),
         }
+        for col, key in (("hr_zones_json", "hr_zones"), ("splits_json", "splits"), ("weather_json", "weather")):
+            if raw.get(col):
+                try:
+                    activity[key] = json.loads(raw[col])
+                except Exception:
+                    pass
         if raw.get("exercise_sets_json"):
             try:
                 activity["exercise_sets"] = json.loads(raw["exercise_sets_json"])

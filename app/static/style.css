@@ -394,6 +394,40 @@ details[open] > .detail-body {
 }
 .ex-set strong { color: var(--t0); }
 
+/* ── Cardiac drift badge ─────────────────────────────────────── */
+.drift-badge {
+  display: inline-block; padding: 1px 7px; border-radius: 10px;
+  font-size: 11px; font-weight: 600; line-height: 1.5;
+}
+.drift-good { background: #14532d; color: #4ade80; }
+.drift-warn { background: #422006; color: #f59e0b; }
+.drift-bad  { background: #450a0a; color: #f87171; }
+
+/* ── Activity detail panel (zones / splits / weather) ────────── */
+.act-detail-row > td { background: var(--s1); padding: 12px 14px; }
+.act-detail-block { margin-bottom: 14px; }
+.act-detail-block:last-child { margin-bottom: 0; }
+.act-detail-h {
+  font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px;
+  color: var(--t1); margin-bottom: 6px; font-weight: 600;
+}
+.act-metrics { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.act-metric { font-size: 12px; color: var(--t1); }
+.act-metric strong { color: var(--t0); font-weight: 600; }
+.act-weather { font-size: 13px; color: var(--t0); }
+
+.hrz-bar { display: flex; height: 14px; border-radius: 4px; overflow: hidden; gap: 1px; }
+.hrz-seg { min-width: 2px; transition: flex 0.3s; }
+.hrz-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; }
+.hrz-leg { font-size: 12px; color: var(--t1); display: flex; align-items: center; }
+.hrz-leg i { width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; display: inline-block; }
+.hrz-leg strong { color: var(--t0); margin: 0 3px; }
+
+.splits-table { font-size: 12px; width: auto; min-width: 340px; }
+.splits-table th, .splits-table td { padding: 3px 12px; }
+.splits-table td.drift-warn { color: #f59e0b; font-weight: 600; }
+.splits-table td.drift-bad  { color: #f87171; font-weight: 600; }
+
 /* ── Plan history / coach history ────────────────────────────── */
 .history-item {
   padding: 10px 0; border-bottom: 1px solid var(--s1);

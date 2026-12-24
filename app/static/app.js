@@ -317,7 +317,7 @@ function renderExerciseSets(setsJson) {
 function renderRecentActivities(items) {
   if (!items.length) { $("dash-recent-act").innerHTML = '<div class="muted">Brak aktywności.</div>'; return; }
   $("dash-recent-act").innerHTML = `<table>
-    <thead><tr><th>Data</th><th>Sport</th><th>Czas</th><th>Dystans</th><th>HR</th></tr></thead>
+    <thead><tr><th>Data</th><th>Sport</th><th>Czas</th><th>Dystans</th><th>HR</th><th class="num">Dryf</th></tr></thead>
     <tbody>${items.map(a => {
       const sets = a.exercise_sets_json ? renderExerciseSets(a.exercise_sets_json) : "";
       return `<tr>
@@ -326,7 +326,8 @@ function renderRecentActivities(items) {
         <td class="num">${a.duration_s ? Math.round(a.duration_s/60)+" min" : "—"}</td>
         <td class="num">${a.distance_m ? (a.distance_m/1000).toFixed(2)+" km" : "—"}</td>
         <td class="num">${a.avg_hr ? Math.round(a.avg_hr)+" bpm" : "—"}</td>
-      </tr>${sets ? `<tr><td colspan="5" class="td-sets">${sets}</td></tr>` : ""}`;
+        <td class="num">${driftBadge(a.hr_drift_pct)}</td>
+      </tr>${sets ? `<tr><td colspan="6" class="td-sets">${sets}</td></tr>` : ""}`;
     }).join("")}</tbody></table>`;
 }
 
@@ -462,6 +463,105 @@ $("weight-range")?.addEventListener("change", loadWeight);
 // ---------------------------------------------------------------------------
 // Activities
 // ---------------------------------------------------------------------------
+// Format decimal min/km as m:ss/km
+function paceFmt(minPerKm) {
+  if (minPerKm == null) return "—";
+  const m = Math.floor(minPerKm);
+  const s = Math.round((minPerKm - m) * 60);
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+const HR_ZONE_COLORS = { 1: "#3b82f6", 2: "#22c55e", 3: "#eab308", 4: "#f97316", 5: "#ef4444" };
+
+// Cardiac drift: low = strong aerobic base (good), high = fatigue/under-recovery
+function driftBadge(pct) {
+  if (pct == null) return "—";
+  const cls = pct <= 3 ? "drift-good" : pct <= 6 ? "drift-warn" : "drift-bad";
+  const sign = pct > 0 ? "+" : "";
+  return `<span class="drift-badge ${cls}">${sign}${pct.toFixed(1)}%</span>`;
+}
+
+function renderHrZones(json) {
+  let zones;
+  try { zones = JSON.parse(json); } catch { return ""; }
+  zones = (zones || []).filter(z => z.zone && z.minutes > 0);
+  if (!zones.length) return "";
+  const total = zones.reduce((a, z) => a + z.minutes, 0);
+  const bar = zones.map(z => `<div class="hrz-seg" style="flex:${z.minutes};background:${HR_ZONE_COLORS[z.zone] || "#555"}" title="Z${z.zone}: ${z.minutes} min"></div>`).join("");
+  const legend = zones.map(z => `<span class="hrz-leg"><i style="background:${HR_ZONE_COLORS[z.zone] || "#555"}"></i>Z${z.zone}${z.low_bpm ? ` (${z.low_bpm}+)` : ""} <strong>${z.minutes}m</strong> · ${Math.round(z.minutes / total * 100)}%</span>`).join("");
+  return `<div class="act-detail-block"><div class="act-detail-h">Strefy tętna</div>
+    <div class="hrz-bar">${bar}</div>
+    <div class="hrz-legend">${legend}</div></div>`;
+}
+
+function renderSplits(json) {
+  let laps;
+  try { laps = JSON.parse(json); } catch { return ""; }
+  laps = (laps || []).filter(l => l.distance_m || l.avg_hr);
+  if (!laps.length) return "";
+  // Highlight HR drift across laps: color HR cells relative to the first lap
+  const hrs = laps.map(l => l.avg_hr).filter(v => v != null);
+  const baseHr = hrs.length ? hrs[0] : null;
+  const rows = laps.map((l, i) => {
+    let hrCls = "";
+    if (baseHr && l.avg_hr != null) {
+      const d = (l.avg_hr - baseHr) / baseHr * 100;
+      hrCls = d >= 5 ? "drift-bad" : d >= 2.5 ? "drift-warn" : "";
+    }
+    return `<tr>
+      <td class="num">${l.lap_idx ?? i + 1}</td>
+      <td class="num">${l.distance_m ? (l.distance_m / 1000).toFixed(2) : "—"}</td>
+      <td class="num">${paceFmt(l.avg_pace_min_per_km)}</td>
+      <td class="num ${hrCls}">${l.avg_hr ? Math.round(l.avg_hr) : "—"}</td>
+      <td class="num">${l.max_hr ? Math.round(l.max_hr) : "—"}</td>
+      <td class="num">${l.elevation_gain_m != null ? "+" + Math.round(l.elevation_gain_m) : "—"}</td>
+    </tr>`;
+  }).join("");
+  return `<div class="act-detail-block"><div class="act-detail-h">Okrążenia / splity (km)</div>
+    <table class="splits-table"><thead><tr><th class="num">#</th><th class="num">km</th><th class="num">tempo</th><th class="num">HR</th><th class="num">max</th><th class="num">przew.</th></tr></thead>
+    <tbody>${rows}</tbody></table></div>`;
+}
+
+function renderWeather(json) {
+  let w;
+  try { w = JSON.parse(json); } catch { return ""; }
+  if (!w) return "";
+  const parts = [
+    w.temp_c != null ? `${Math.round(w.temp_c)}°C` : null,
+    w.apparent_temp_c != null ? `odczuwalna ${Math.round(w.apparent_temp_c)}°C` : null,
+    w.humidity_pct != null ? `wilg. ${Math.round(w.humidity_pct)}%` : null,
+    w.wind_kph != null ? `wiatr ${Math.round(w.wind_kph)} km/h${w.wind_dir ? " " + w.wind_dir : ""}` : null,
+    w.desc || null,
+  ].filter(Boolean);
+  if (!parts.length) return "";
+  return `<div class="act-detail-block"><div class="act-detail-h">Pogoda</div><div class="act-weather">${parts.join(" · ")}</div></div>`;
+}
+
+function renderActivityDetail(a) {
+  const extras = [
+    a.min_hr != null ? `Min HR <strong>${Math.round(a.min_hr)}</strong>` : null,
+    a.hr_drift_pct != null ? `Dryf tętna ${driftBadge(a.hr_drift_pct)}` : null,
+    a.moving_duration_s ? `W ruchu <strong>${Math.round(a.moving_duration_s / 60)} min</strong>` : null,
+    a.avg_pace_min_per_km ? `Śr. tempo <strong>${paceFmt(a.avg_pace_min_per_km)}/km</strong>` : null,
+    a.avg_cadence ? `Kadencja <strong>${Math.round(a.avg_cadence)}</strong>` : null,
+    a.avg_power ? `Moc śr. <strong>${Math.round(a.avg_power)} W</strong>${a.norm_power ? ` (NP ${Math.round(a.norm_power)})` : ""}` : null,
+    a.avg_respiration ? `Oddech <strong>${Math.round(a.avg_respiration)}/min</strong>` : null,
+    a.elevation_gain_m ? `Przewyższenie <strong>+${Math.round(a.elevation_gain_m)} m</strong>` : null,
+  ].filter(Boolean);
+  const blocks = [
+    extras.length ? `<div class="act-detail-block"><div class="act-metrics">${extras.map(m => `<span class="act-metric">${m}</span>`).join("")}</div></div>` : "",
+    a.hr_zones_json ? renderHrZones(a.hr_zones_json) : "",
+    a.splits_json ? renderSplits(a.splits_json) : "",
+    a.weather_json ? renderWeather(a.weather_json) : "",
+  ].filter(Boolean).join("");
+  return blocks || '<div class="muted" style="padding:8px">Brak szczegółów — kliknij „Dociągnij szczegóły".</div>';
+}
+
+function toggleActDetail(id) {
+  const row = $("act-detail-" + id);
+  if (row) row.classList.toggle("hidden");
+}
+
 async function loadActivities() {
   $("all-activities").innerHTML = '<div class="muted loading-pulse">Ładuję aktywności...</div>';
   try {
@@ -469,9 +569,11 @@ async function loadActivities() {
     const items = data.items;
     if (!items.length) { $("all-activities").innerHTML = '<div class="muted">Brak danych.</div>'; return; }
     $("all-activities").innerHTML = `<table>
-      <thead><tr><th>Data</th><th>Sport</th><th>Nazwa</th><th class="num">Czas</th><th class="num">Dystans</th><th class="num">HR śr/max</th><th class="num">Load</th><th class="num">kcal</th><th></th></tr></thead>
+      <thead><tr><th>Data</th><th>Sport</th><th>Nazwa</th><th class="num">Czas</th><th class="num">Dystans</th><th class="num">HR śr/max</th><th class="num">Dryf</th><th class="num">Load</th><th class="num">kcal</th><th></th></tr></thead>
       <tbody>${items.map(a => {
         const sets = a.exercise_sets_json ? renderExerciseSets(a.exercise_sets_json) : "";
+        const hasDetail = a.hr_zones_json || a.splits_json || a.hr_drift_pct != null || a.weather_json || a.min_hr != null;
+        const expandBtn = hasDetail ? `<button class="secondary" style="font-size:11px;padding:3px 8px" onclick="toggleActDetail(${a.activity_id})" title="Szczegóły: strefy HR, splity, dryf, pogoda">▾</button>` : "";
         return `<tr>
           <td>${fmtDate(a.start_time_local)}</td>
           <td><span class="${sportCss(a.sport)}">${sportLabel(a.sport)}</span></td>
@@ -479,10 +581,11 @@ async function loadActivities() {
           <td class="num">${a.duration_s ? Math.round(a.duration_s/60)+" min" : "—"}</td>
           <td class="num">${a.distance_m ? (a.distance_m/1000).toFixed(2)+" km" : "—"}</td>
           <td class="num">${a.avg_hr ? Math.round(a.avg_hr) : "—"} / ${a.max_hr ? Math.round(a.max_hr) : "—"}</td>
+          <td class="num">${driftBadge(a.hr_drift_pct)}</td>
           <td class="num">${fmt(a.training_load, 0)}</td>
           <td class="num">${fmt(a.calories, 0)}</td>
-          <td><button class="secondary" style="font-size:11px;padding:3px 8px" onclick="evalActivity(${a.activity_id})">Oceń</button></td>
-        </tr>${sets ? `<tr><td colspan="9" class="td-sets">${sets}</td></tr>` : ""}`;
+          <td style="white-space:nowrap">${expandBtn}<button class="secondary" style="font-size:11px;padding:3px 8px;margin-left:4px" onclick="evalActivity(${a.activity_id})">Oceń</button></td>
+        </tr>${sets ? `<tr><td colspan="10" class="td-sets">${sets}</td></tr>` : ""}${hasDetail ? `<tr id="act-detail-${a.activity_id}" class="hidden act-detail-row"><td colspan="10">${renderActivityDetail(a)}</td></tr>` : ""}`;
       }).join("")}</tbody></table>`;
   } catch (e) {
     $("all-activities").innerHTML = `<div class="status err">Błąd: ${e.message}</div>`;
@@ -490,6 +593,19 @@ async function loadActivities() {
 }
 
 $("reload-activities").onclick = () => withBtn($("reload-activities"), "Ładuję...", loadActivities);
+
+$("enrich-activities").onclick = () => withBtn($("enrich-activities"), "Dociągam...", async () => {
+  setStatus("enrich-status", "Pobieram strefy HR, splity i dryf tętna z Garmina...", "info", true);
+  try {
+    const r = await api("POST", "/api/garmin/enrich", {});
+    setStatus("enrich-status", `Uzupełniono ${r.enriched}/${r.candidates} aktywności.`, "ok", true);
+    toast(`Szczegóły dociągnięte: ${r.enriched} aktywności.`);
+    await loadActivities();
+  } catch (e) {
+    setStatus("enrich-status", "Błąd: " + e.message, "err", true);
+    toast("Błąd dociągania: " + e.message, false);
+  }
+});
 
 function evalActivity(id) {
   document.querySelector('[data-tab="coach"]').click();

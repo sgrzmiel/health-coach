@@ -3,25 +3,51 @@
 from __future__ import annotations
 
 import sqlite3
+import threading
 from pathlib import Path
 from typing import Optional
 
 DB_PATH = Path(__file__).parent.parent / "health.db"
 ROOT = DB_PATH.parent
 
-_conn: Optional[sqlite3.Connection] = None
+class _Pool:
+    """One connection per thread; a shared one breaks under concurrent requests."""
+
+    def __init__(self) -> None:
+        self.local = threading.local()
+        self.lock = threading.Lock()
+        self.opened: list[sqlite3.Connection] = []
+
+    def get(self) -> sqlite3.Connection:
+        c = getattr(self.local, "conn", None)
+        if c is None:
+            with self.lock:
+                c = sqlite3.connect(str(DB_PATH), check_same_thread=False, isolation_level=None, timeout=15)
+                c.row_factory = sqlite3.Row
+                c.execute("PRAGMA journal_mode = WAL")
+                c.execute("PRAGMA foreign_keys = ON")
+                if not self.opened:
+                    _ensure_schema(c)
+                    _seed_defaults(c)
+                self.opened.append(c)
+            self.local.conn = c
+        return c
+
+    def close(self) -> None:
+        for c in self.opened:
+            c.close()
+        self.opened.clear()
+        self.local = threading.local()
+
+
+_conn: Optional[_Pool] = None
 
 
 def conn() -> sqlite3.Connection:
     global _conn
     if _conn is None:
-        _conn = sqlite3.connect(str(DB_PATH), check_same_thread=False, isolation_level=None)
-        _conn.row_factory = sqlite3.Row
-        _conn.execute("PRAGMA journal_mode = WAL")
-        _conn.execute("PRAGMA foreign_keys = ON")
-        _ensure_schema(_conn)
-        _seed_defaults(_conn)
-    return _conn
+        _conn = _Pool()
+    return _conn.get()
 
 
 def _q(sql: str, params: tuple = ()) -> sqlite3.Cursor:
@@ -78,6 +104,24 @@ CREATE TABLE IF NOT EXISTS garmin_activities (
 );
 CREATE INDEX IF NOT EXISTS idx_activities_start ON garmin_activities(start_time_utc DESC);
 CREATE INDEX IF NOT EXISTS idx_activities_sport ON garmin_activities(sport);
+
+CREATE TABLE IF NOT EXISTS garmin_activity_laps (
+    activity_id         INTEGER NOT NULL REFERENCES garmin_activities(activity_id) ON DELETE CASCADE,
+    lap_idx             INTEGER NOT NULL,
+    distance_m          REAL,
+    duration_s          REAL,
+    moving_duration_s   REAL,
+    avg_hr              REAL,
+    max_hr              REAL,
+    avg_pace_min_per_km REAL,
+    avg_speed_mps       REAL,
+    elevation_gain_m    REAL,
+    elevation_loss_m    REAL,
+    avg_cadence         REAL,
+    avg_power           REAL,
+    PRIMARY KEY (activity_id, lap_idx)
+);
+CREATE INDEX IF NOT EXISTS idx_activity_laps_activity ON garmin_activity_laps(activity_id);
 
 CREATE TABLE IF NOT EXISTS garmin_daily_stats (
     date                    TEXT PRIMARY KEY,
@@ -177,6 +221,26 @@ _MIGRATIONS = [
     "ALTER TABLE garmin_daily_stats ADD COLUMN sleep_stress_avg REAL",
     "ALTER TABLE garmin_daily_stats ADD COLUMN sleep_score_feedback TEXT",
     "ALTER TABLE garmin_activities ADD COLUMN exercise_sets_json TEXT",
+    # Richer activity summary metrics (from per-activity detail DTO)
+    "ALTER TABLE garmin_activities ADD COLUMN min_hr REAL",
+    "ALTER TABLE garmin_activities ADD COLUMN avg_speed_mps REAL",
+    "ALTER TABLE garmin_activities ADD COLUMN max_speed_mps REAL",
+    "ALTER TABLE garmin_activities ADD COLUMN avg_cadence REAL",
+    "ALTER TABLE garmin_activities ADD COLUMN max_cadence REAL",
+    "ALTER TABLE garmin_activities ADD COLUMN avg_power REAL",
+    "ALTER TABLE garmin_activities ADD COLUMN norm_power REAL",
+    "ALTER TABLE garmin_activities ADD COLUMN max_power REAL",
+    "ALTER TABLE garmin_activities ADD COLUMN avg_respiration REAL",
+    "ALTER TABLE garmin_activities ADD COLUMN moving_duration_s REAL",
+    "ALTER TABLE garmin_activities ADD COLUMN elevation_loss_m REAL",
+    "ALTER TABLE garmin_activities ADD COLUMN start_lat REAL",
+    "ALTER TABLE garmin_activities ADD COLUMN start_lon REAL",
+    # Detail layers: HR zones, splits, weather (compact JSON) + derived drift
+    "ALTER TABLE garmin_activities ADD COLUMN hr_zones_json TEXT",
+    "ALTER TABLE garmin_activities ADD COLUMN splits_json TEXT",
+    "ALTER TABLE garmin_activities ADD COLUMN weather_json TEXT",
+    "ALTER TABLE garmin_activities ADD COLUMN hr_drift_pct REAL",
+    "ALTER TABLE garmin_activities ADD COLUMN detail_path TEXT",
 ]
 
 
@@ -206,12 +270,12 @@ _DEFAULT_EQUIPMENT = [
 ]
 
 _DEFAULT_CONFIG = {
-    "goal_weight_kg": "79",
-    "current_weight_kg": "82",
-    "goal_summary": "redukcja do ponizej 80 kg, trwala poprawa zdrowia i bazy tlenowej, zachowanie sily; brak celu startowego - dlugoterminowa sprawnosc",
-    "weekly_targets": "2-3x silownia FBW, 2-3x rower/bieganie, codzienny spacer z psem w Morasko",
+    "goal_weight_kg": "80",
+    "current_weight_kg": "85",
+    "goal_summary": "spokojna redukcja, zdrowie, baza tlenowa i sila",
+    "weekly_targets": "2-3x silownia FBW, 2-3x rower/bieganie, codzienny spacer",
     "calorie_target": "2200",
-    "protein_target_g": "125",
+    "protein_target_g": "120",
     "sync_window_days": "90",
     "claude_model": "claude-sonnet-4-6",
     "ollama_model": "qwen2.5:14b",

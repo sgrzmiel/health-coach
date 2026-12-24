@@ -12,6 +12,7 @@ ENV_PATH = Path(__file__).parent.parent / ".env"
 
 SECRET_KEYS = {
     "ANTHROPIC_API_KEY",
+    "DEEPSEEK_API_KEY",
     "GARMIN_PASSWORD",
     "APP_PASSWORD",
     "WITHINGS_CLIENT_SECRET",
