@@ -1,0 +1,1 @@
+{"llm":{"provider":"auto","anthropic_model":"claude-sonnet-4-6","deepseek_model":"deepseek-flash","ollama_model":"qwen2.5:14b","available":{"anthropic":false,"deepseek":false,"ollama":false}}}

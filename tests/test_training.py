@@ -87,6 +87,15 @@ def test_strength_yesterday_and_sick_mode():
     assert readiness.assess(None)["verdict"] == "rest"
 
 
+def test_todays_strength_session_means_enough_for_today():
+    history()
+    daily(0)
+    garmin(1, 0)
+    result = readiness.assess(None)
+    assert result["verdict"] == "rest" and result["title"] == "Na dziś wystarczy"
+    assert result["reasons"][0].startswith("Dziś już: siłownia 60 min")
+
+
 def test_reps_progress_before_weight(client):
     garmin(1, 3, sets=bss(30, 12))
     assert (first_exercise(client)["weight_kg"], first_exercise(client)["reps"]) == (12, "11")

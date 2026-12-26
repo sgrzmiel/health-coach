@@ -54,7 +54,7 @@ def _baseline(column: str, before: date) -> Optional[float]:
 
 def _activities(first: date, last: date) -> list:
     return db._qa(
-        "SELECT substr(start_time_local, 1, 10) AS day, sport, training_load, training_effect_aerobic "
+        "SELECT substr(start_time_local, 1, 10) AS day, sport, duration_s, training_load, training_effect_aerobic "
         "FROM garmin_activities WHERE substr(start_time_local, 1, 10) BETWEEN ? AND ?",
         (first.isoformat(), last.isoformat()),
     )
@@ -70,6 +70,22 @@ def _load_ratio(day: date) -> Optional[float]:
     recent = sum(r["training_load"] or 0 for r in rows if r["day"] >= recent_from)
     usual = total / BASELINE_DAYS * 3
     return recent / usual if usual > 0 else None
+
+
+def _trained_today(day: date) -> tuple[bool, list[str]]:
+    """What was already done today: whether it counts as the day's training, and what it was."""
+    acts = _activities(day, day)
+    names = {STRENGTH_SPORT: tr("siłownia", "strength"), "walking": tr("spacer", "walk"),
+             "running": tr("bieg", "run"), "cycling": tr("rower", "ride")}
+    done = [f"{names.get(a['sport'], a['sport'].replace('_', ' '))} {round((a['duration_s'] or 0) / 60)} min"
+            for a in acts]
+    strength = any(a["sport"] == STRENGTH_SPORT for a in acts)
+    if not strength and db._qone("SELECT 1 FROM gym_sessions WHERE date = ?", (day.isoformat(),)):
+        strength = True
+        done.append(tr("siłownia", "strength"))
+    load = sum(a["training_load"] or 0 for a in acts)
+    hard = any((a["training_effect_aerobic"] or 0) >= HARD_TRAINING_EFFECT for a in acts)
+    return strength or hard or load >= HARD_LOAD, done
 
 
 def assess(date_str: Optional[str] = None) -> dict:
@@ -152,10 +168,17 @@ def assess(date_str: Optional[str] = None) -> dict:
     score = max(0, min(100, score))
     if strength:
         score = min(score, 65)  # never a heavy day right after a strength session
+    title = None
+    if day == date.today():
+        trained, done = _trained_today(day)
+        if trained:
+            score = min(score, 40)  # the day's session is done: nothing more is advised
+            title = tr("Na dziś wystarczy", "Enough for today")
+            reasons.insert(0, tr("Dziś już: ", "Done today: ") + ", ".join(done) + ".")
     if mode == "travel":
         reasons.append(tr("Tryb delegacji: trenuj tyle, ile pozwalają warunki.",
                           "Travel mode: train as much as conditions allow."))
     elif mode == "break":
         reasons.append(tr("Tryb przerwy: trening tylko, jeśli masz ochotę.", "Break mode: train only if you feel like it."))
     verdict = "go" if score >= 70 else "easy" if score >= 45 else "rest"
-    return _result(verdict, reasons, data_date, score=score)
+    return _result(verdict, reasons, data_date, score=score, title=title)
