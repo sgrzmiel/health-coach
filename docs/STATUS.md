@@ -5,11 +5,24 @@
 - Siłownia i plan tygodnia, sen, regeneracja i obciążenie (własne heurystyki, niezwalidowane).
 - Ciśnienie i badania (`labs.py`), wysyłka do Garmina (`push.py`), nazwy ćwiczeń z Garmina i instrukcje.
 - Sync co 6 h, autostart przez launchd.
+- Przeprojektowane Dziś, Trening, Zdrowie (375×812, jasny i ciemny, PL/EN). Niesprawdzone na prawdziwym iPhonie.
+- Raport dla lekarza (`report.py`, przycisk w Zdrowiu): HTML A4 do druku/PDF. Działa po restarcie serwera; druk na iPhonie niesprawdzony.
+
+## Natywna apka iOS i macOS (`apple/`, gałąź feat/native-apps)
+- SwiftUI, cienki klient tego samego API; apka webowa działa równolegle; w backendzie zmieniona tylko gotowość po dzisiejszym treningu. Tryb demo na syntetycznych danych.
+- Buduje się na symulator iOS i macOS; ekrany obejrzane na symulatorze (głównie PL, jasny).
+- Logowanie z Maca do serwera (Cloudflare Access i hasło) działa.
+- Niesprawdzone: Keychain po restarcie, wygaśnięcie sesji, aparat i zdjęcia, druk i udostępnianie, wygląd na Macu, fizyczny iPhone.
+- Znane braki demo: „Trenuj” na FBW A otwiera wariant B, każde ćwiczenie ma instrukcję wyciskania, plan pokazuje 0 min w strefie 2.
 
 ## Niesprawdzone
 Wysyłka wagi i treningu na prawdziwym koncie Garmin, instalacja na iPhonie, zdjęcie posiłku w czacie, DeepSeek.
 
 ## Następne
-Hosting z HTTPS, apka iOS, edycja wyników badań w UI.
+Sprawdzenie natywnej apki z serwerem i na iPhonie, edycja wyników badań w UI.
 
 Szczegóły osobiste: `private/STATUS-full.md` (poza gitem).
+
+## Kroki i dystans
+- Karta na „Dziś” i ekran `#/ruch` (tydzień, miesiąc, rok; `GET /api/v2/movement`).
+- Sync pobiera dzienne kroki i dystans; przy pierwszym uruchomieniu 2 lata wstecz. Historia aktywności jest krótsza niż historia kroków.

@@ -156,3 +156,6 @@ Own scoring from Garmin data (inspired by recovery-band apps; no branding or cop
 `POST /workouts/{id}/push` retry. `POST /workout/send {date?, day_id?, focus?}` planned session → Garmin strength workout, scheduled for that date.
 `GET|PUT /push/settings {auto}` (app_config `garmin_auto_push`, default on). Table `garmin_push` remembers what this app created; nothing else is modified.
 Exercise mapping: `app/v2/garmin_names.py`; unmapped exercises are left out and listed in `skipped`.
+
+### doctor report (`app/v2/report.py`)
+`GET /report/doctor` → self-contained print-ready A4 HTML (not JSON); language from the `lang` cookie. Facts only: no diagnosis, no app scores.

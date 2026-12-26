@@ -30,3 +30,26 @@ To repo jest publiczne: cele, pomiary, zdrowie i decyzje osobiste tylko w `priva
 - Język per żądanie: nagłówek `X-Lang: pl|en` (albo cookie `lang`), domyślnie pl; `app/v2/i18n.py` (contextvar).
 - Dane i kody w bazie zostają po polsku/neutralne; tłumaczymy przy odpowiedzi. Angielskie nazwy odesłane przez klienta (ćwiczenia, sprzęt, cele, plan) zapisują się w polskiej formie.
 - Tekst użytkownika i importowane badania bez tłumaczenia. Nowy napis w API = `tr(pl, en)` albo wpis w `i18n_data.py`.
+
+## 2026-12-24 — raport dla lekarza
+- Jedna samodzielna strona HTML (inline CSS/SVG), PDF robi przeglądarka; bez nowych zależności.
+- Tylko fakty: bez diagnoz i ocen aplikacji (recovery/strain/sleep score, kategorie ciśnienia). Flagi wyłącznie z zakresów laboratorium.
+- Strona 1: podsumowanie i wyniki poza zakresem; niżej ciśnienie, waga, pełne opisy badań, wszystkie wyniki z historią (także w zakresie i bez zakresu), na końcu dane z zegarka jako szacunki.
+- Leki i notatki pochodzą z pamięci trenera i zawsze mają „do potwierdzenia”.
+
+## 2026-12-24 — układ ekranów (odejmowanie)
+- Dziś odpowiada na „co robić i jak się mam” bez przewijania: werdykt i znane wyniki, plan, kcal/białko, szybkie dodawanie (ciśnienie, waga, posiłek). Reszta to lista jednowierszowa; szczegóły po stuknięciu.
+- Nic bez danych nie zajmuje miejsca (pierścień, kafel, ostrzeżenie pokazujemy tylko gdy jest co pokazać).
+- Długie archiwa i ustawienia zaawansowane są zwinięte (`Fold`).
+- W dzień siłowy Trening zaczyna od sesji z dnia planu (ten sam `day_id` co w planie).
+
+## 2026-12-26 — natywna apka iOS i macOS
+- Natywna apka (SwiftUI, jeden projekt) obok webowej; webowej nie usuwamy.
+- Cienki klient: synchronizacja, obliczenia i LLM zostają w backendzie.
+- Cloudflare Access: logowanie w WKWebView i ciasteczka w sesji apki, bez tokenów serwisowych i bez zmian zabezpieczeń.
+- Adres serwera wpisuje użytkownik (repo publiczne); http tylko dla adresów lokalnych.
+- Bez zależności zewnętrznych; projekt Xcode z folderem synchronizowanym.
+
+## 2026-12-26 — gotowość po dzisiejszym treningu
+- Jeśli dziś była siłownia, mocny trening lub duże łączne obciążenie, gotowość ma maks. 40 i tytuł „Na dziś wystarczy”; regeneracja zostaje oceną z nocy.
+- Natywne Dziś pokazuje wszystkie dzisiejsze aktywności, nie tylko plan. Webowe Dziś: bez zmian w układzie.
