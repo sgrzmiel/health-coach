@@ -64,4 +64,4 @@ To repo jest publiczne: cele, pomiary, zdrowie i decyzje osobiste tylko w `priva
 - Profil = zweryfikowany e-mail z listy dozwolonych; klucze i dane osobno dla każdego profilu; klucze ustawia się w Ustawieniach.
 - Hasło działa do pierwszego logowania właściciela przez Google/Apple. Cloudflare Access zdejmujemy dopiero po potwierdzonym logowaniu; tunel zostaje.
 - Trening zaliczony od 75% planowanego czasu; siłownia i rower przed spacerami.
-- Wdrożone 2026-12-30; Access jeszcze włączony.
+- Wdrożone 2026-12-30; po potwierdzonym logowaniu Google Access usunięty tego samego dnia.
