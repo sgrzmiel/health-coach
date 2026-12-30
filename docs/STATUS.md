@@ -12,7 +12,8 @@
 - SwiftUI, cienki klient tego samego API; apka webowa działa równolegle; w backendzie zmieniona tylko gotowość po dzisiejszym treningu. Tryb demo na syntetycznych danych.
 - Buduje się na symulator iOS i macOS; ekrany obejrzane na symulatorze (głównie PL, jasny).
 - Logowanie z Maca do serwera (Cloudflare Access i hasło) działa.
-- Niesprawdzone: Keychain po restarcie, wygaśnięcie sesji, aparat i zdjęcia, druk i udostępnianie, wygląd na Macu, fizyczny iPhone.
+- Niesprawdzone: Keychain po restarcie, wygaśnięcie sesji, aparat i zdjęcia, druk i udostępnianie, wygląd na Macu.
+- 2026-12-30: apka zainstalowana na fizycznym iPhonie i otwiera się (darmowy zespół Apple, instalacja wygasa po 7 dniach; team ID podawany w `xcodebuild`, nie w repo). Do App Store lub TestFlight potrzebne płatne konto.
 - Znane braki demo: „Trenuj” na FBW A otwiera wariant B, każde ćwiczenie ma instrukcję wyciskania, plan pokazuje 0 min w strefie 2.
 
 ## Niesprawdzone
