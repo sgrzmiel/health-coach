@@ -70,3 +70,8 @@ To repo jest publiczne: cele, pomiary, zdrowie i decyzje osobiste tylko w `priva
 - Sekrety w `.env`/`profile.env` i tokeny Withings/Fitatu w bazie: AES-256-GCM (`app/vault.py`). Klucz główny poza katalogiem apki; bez klucza (dev, testy) jak dotąd.
 - Zły lub brakujący klucz zatrzymuje start i niczego nie nadpisuje.
 - Pliki tokenów Garmina zostają jawne: zapisuje i odświeża je biblioteka `garminconnect`.
+
+## 2026-12-30: ocena raz, odpoczynek bez wyjątków
+
+- Ocena treningu jest zapisywana i nie odświeża się sama (koszt i stabilna treść). Starsze treningi tylko na żądanie.
+- Po siłowni następny dzień nie ma treningu, także cardio i ręcznych wpisów planu.

@@ -199,6 +199,7 @@ export async function mockRequest(method: string, path: string, body?: unknown):
   if (p === "/memory") { memory.push({ id: nextId++, category: b.category, text: b.text, updated_at: day(0) }); return ok(); }
   if (p.startsWith("/memory/")) { memory = method === "DELETE" ? memory.filter((m) => m.id !== id) : memory.map((m) => (m.id === id ? { ...m, ...b } : m)); return ok(); }
   if (p === "/readiness") return ok(todayData().readiness);
+  if (p.startsWith("/reviews")) return ok({ items: [] });
   if (p === "/activities") return ok({ items: empty ? [] : [0, 1, 2, 4, 5].map((o, k) => ({ id: k, date: day(o + gap), start_time: null, sport: ["walking", "indoor_cycling", "walking", "strength_training", "cycling"][k], name: ["Spacer z psem", "Trenażer Z2", "Spacer z psem", "Siłownia FBW", "Gravel po Morasku"][k], duration_min: [62, 55, 70, 52, 95][k], distance_km: [6.1, 24, 6.8, null, 36][k], calories: [340, 520, 390, 410, 880][k], avg_hr: [118, 134, 121, 116, 141][k], max_hr: [152, 150, 161, 158, 172][k], elevation_m: [90, null, 95, null, 310][k], load: [45, 80, 50, 70, 160][k], zones: k === 3 ? null : [{ zone: 1, seconds: 900 }, { zone: 2, seconds: 1800 }, { zone: 3, seconds: 600 }, { zone: 4, seconds: 240 }, { zone: 5, seconds: 30 }], hr_drift_pct: k === 1 ? 3.2 : null })) });
   if (p === "/training/week") {
     const monday = (new Date().getDay() + 6) % 7;

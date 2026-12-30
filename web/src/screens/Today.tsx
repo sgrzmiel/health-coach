@@ -8,6 +8,7 @@ import { errorText, Field, Icon, Loading, Sheet, useLoad, type IconName } from "
 import { Dials, hoursText, Journal, monitorCount } from "./perf/parts";
 import { BpEntry } from "./health/BloodPressure";
 import { KIND } from "./training/labels";
+import Reviews from "../Reviews";
 
 type Open = "food" | "meal" | "burn" | "weight" | "bp" | "journal" | Meal | null;
 
@@ -92,6 +93,7 @@ export default function Today() {
             </a>
           )}
           <TodayPlan plan={plan.data} date={t.date} />
+          <Reviews days={2} />
           <Burn e={e} onOpen={() => setSheet("food")} />
           <Food e={e} onOpen={() => setSheet("food")} />
           <Walk data={move.data} />

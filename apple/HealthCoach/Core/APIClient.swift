@@ -161,6 +161,13 @@ public struct APIClient: Sendable {
     public func activities(days: Int = 30) async throws -> [Activity] {
         let r: Items<Activity> = try await get("/activities", [("days", "\(days)")]); return r.items
     }
+    public func reviews(days: Int) async throws -> [WorkoutReview] {
+        let r: Items<WorkoutReview> = try await get("/reviews", [("days", "\(days)")]); return r.items
+    }
+    /// Asks the model again: the only way a stored assessment changes.
+    public func refreshReview(key: String) async throws -> WorkoutReview {
+        try await write("POST", "/reviews", ["key": key], timeout: 180)
+    }
     public func trainingWeek() async throws -> TrainingWeek { try await get("/training/week") }
     public func nextWorkout(dayId: String? = nil, focus: Focus = .full) async throws -> NextWorkout {
         try await get("/workout/next", dated("day_id", dayId) + (focus == .full ? [] : [("focus", focus.rawValue)]))

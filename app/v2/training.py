@@ -11,7 +11,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from .. import db, gym, profiles
-from . import i18n, plan, push, readiness, variants
+from . import i18n, plan, push, readiness, reviews, variants
 from .catalog import CATALOG, DEFAULT_REST_S
 from .i18n import dec, t, tr
 
@@ -20,6 +20,7 @@ router = APIRouter()
 PROGRAM_PATH = db.ROOT / "data" / "training_program.json"
 RETURN_AFTER_DAYS = 14
 SLOW_PROGRESSION_DAYS = 14
+MAX_SETS = 5
 # Garmin often mis-recognises exercises: a load far from the current one is treated as a wrong label.
 PLAUSIBLE_RANGE = (0.4, 1.6)
 
@@ -309,12 +310,24 @@ def _prescribe(exercise: dict, history: list[dict], day: date, verdict: str) -> 
                 ready = (day - date.fromisoformat(since)).days >= SLOW_PROGRESSION_DAYS
             if ready and weight and rule in ("reps_first", "reps_target", "load_step", "slow"):
                 weight += step
+                reps = str(low)
                 notes.append(tr(f"Progresja: +{_kg(step)} kg.", f"Progression: +{_kg(step)} kg."))
-                if rule == "reps_first":
-                    reps = str(low)
-            elif rule == "reps_first" and done < high:
-                reps = str(max(low, done + 1))
-                notes.append(tr("Najpierw powtórzenia, potem ciężar.", "Reps first, then load."))
+            else:
+                # Every session moves something: at least one rep (or a few seconds) more than last time.
+                timed = bool(re.search(r"\d\s*s\b", reps))
+                goal = max(low, done + (5 if timed else 1))
+                if weight and not timed:
+                    goal = min(goal, high + 2)
+                reps = f"{goal} s" if timed else str(goal)
+                if rule == "reps_first" and done < high:
+                    notes.append(tr("Najpierw powtórzenia, potem ciężar.", "Reps first, then load."))
+                notes.append(tr(f"Cel: {reps}{'' if timed else ' powt.'} (ostatnio {done}).",
+                                f"Target: {reps}{'' if timed else ' reps'} (last time {done})."))
+                recent = {(h["weight_kg"], h["reps"]) for h in history[:3]}
+                if len(history) >= 3 and len(recent) == 1 and sets < MAX_SETS:
+                    sets += 1
+                    notes.append(tr("Zastój od 3 treningów: dołóż jedną serię.",
+                                    "No progress for 3 sessions: add one set."))
 
     if verdict in ("easy", "rest"):
         sets = max(1, sets - 1)
@@ -367,11 +380,15 @@ def get_next_workout(date: Optional[str] = None, day_id: Optional[str] = None, f
         title, focus_note = t(variant["label"]), t(variant["note"])
 
     # The light variant already is the reduced session: two sets, no progression.
-    applied = "easy" if focus == "light" else verdict
+    # Resting only because of yesterday's or today's training: still show full targets for next time.
+    upcoming = ready.get("next_verdict", verdict) if verdict == "rest" else verdict
+    applied = "easy" if focus == "light" else upcoming
     notes = []
     if verdict == "rest":
         title = tr("Dziś odpoczynek", "Rest today")
-        notes.append(tr("Nie trenuj dziś. Poniżej lżejsza wersja na kolejny raz.",
+        notes.append(tr("Nie trenuj dziś. Poniżej cele na następny trening.",
+                        "Do not train today. Below are the targets for next time.") if upcoming != "rest" else
+                     tr("Nie trenuj dziś. Poniżej lżejsza wersja na kolejny raz.",
                         "Do not train today. Below is an easier version for next time."))
     elif verdict == "easy" and focus != "light":
         title += tr(" (lżej)", " (easier)")
@@ -439,6 +456,7 @@ def create_workout(body: WorkoutIn) -> dict:
     # names shown in English are stored under their canonical Polish form
     gym.replace_sets(session["id"], [{**s.model_dump(), "exercise": i18n.canon(s.exercise, "exercise")}
                                      for s in body.sets])
+    reviews.trigger()
     return {**_workout(session["id"]), "garmin": push.push_workout(session["id"])}
 
 

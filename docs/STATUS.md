@@ -35,3 +35,10 @@ Szczegóły osobiste: `private/STATUS-full.md` (poza gitem).
 ## Szyfrowanie sekretów
 - Gotowe w kodzie i plikach wdrożenia, z testami; jeszcze niewdrożone.
 - Po wdrożeniu: zapisać kopię klucza z serwera w menedżerze haseł i sprawdzić logowanie Google.
+
+## 2026-12-30: oceny treningów, mikroprogresja, odpoczynek po siłowni
+
+- Ocena zakończonego treningu przez LLM (bez spacerów): powstaje po sync lub zapisie treningu dla dziś i wczoraj, zapisana w `workout_reviews`; ponownie tylko przyciskiem (`GET/POST /api/v2/reviews`).
+- Dzień po siłowni jest dniem odpoczynku (gotowość, plan, prompt coacha); cele następnego treningu są nadal widoczne.
+- Każda propozycja ćwiczenia idzie do przodu: powtórzenie lub krok ciężaru, po 3 treningach bez zmian dodatkowa seria.
+- Niesprawdzone: wygląd kart ocen w webie i na urządzeniach; iPhone bez tej wersji, dopóki nie zostanie wgrana.

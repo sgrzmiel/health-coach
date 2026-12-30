@@ -82,7 +82,7 @@ def test_strength_yesterday_and_sick_mode():
     history()
     daily(0)
     garmin(1, 1)
-    assert readiness.assess(None)["verdict"] == "easy"
+    assert readiness.assess(None)["verdict"] == "rest"  # the day after strength is always rest
     db.set_config("mode", "sick")
     assert readiness.assess(None)["verdict"] == "rest"
 

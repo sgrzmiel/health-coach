@@ -312,6 +312,8 @@ export const api = {
   readiness: () => v2<Readiness>("GET", "/readiness"),
   activities: (days: number) => v2<{ items: Activity[] }>("GET", `/activities?days=${days}`),
   week: () => v2<Week>("GET", "/training/week"),
+  reviews: (days: number) => v2<{ items: Review[] }>("GET", `/reviews?days=${days}`),
+  refreshReview: (key: string) => v2<Review>("POST", "/reviews", { key }),
   nextWorkout: (dayId?: string | null, focus: Focus = "full") => {
     const q = new URLSearchParams();
     if (dayId) q.set("day_id", dayId);
@@ -364,3 +366,5 @@ export const api = {
   editTarget: (id: number, t: TargetInput) => v2("PATCH", `/targets/${id}`, t),
   deleteTarget: (id: number) => v2("DELETE", `/targets/${id}`),
 };
+
+export type Review = { key: string; date: string; sport: string; title: string; minutes: number; text: string | null; created_at: string | null };

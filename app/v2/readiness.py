@@ -183,6 +183,7 @@ def assess(date_str: Optional[str] = None) -> dict:
     hard = any(a["sport"] != STRENGTH_SPORT and (
         (a["training_load"] or 0) >= HARD_LOAD or (a["training_effect_aerobic"] or 0) >= HARD_TRAINING_EFFECT)
         for a in acts)
+    base = score  # how recovered one is apart from yesterday's and today's sessions
     if strength:
         score -= 15
         reasons.append(tr("Wczoraj była siłownia: mięśnie jeszcze się regenerują.",
@@ -192,9 +193,10 @@ def assess(date_str: Optional[str] = None) -> dict:
         reasons.append(tr("Wczoraj był mocny trening.", "Hard training yesterday."))
 
     score = max(0, min(100, score))
-    if strength:
-        score = min(score, 65)  # never a heavy day right after a strength session
     title = None
+    if strength:
+        score = min(score, 40)  # the day after a strength session is always a rest day
+        title = tr("Po siłowni: odpoczynek", "Day after strength: rest")
     if day == date.today():
         trained, done = _trained_today(day)
         if trained:
@@ -207,4 +209,6 @@ def assess(date_str: Optional[str] = None) -> dict:
     elif mode == "break":
         reasons.append(tr("Tryb przerwy: trening tylko, jeśli masz ochotę.", "Break mode: train only if you feel like it."))
     verdict = "go" if score >= 70 else "easy" if score >= 45 else "rest"
-    return _result(verdict, reasons, data_date, score=score, title=title)
+    result = _result(verdict, reasons, data_date, score=score, title=title)
+    result["next_verdict"] = "go" if base >= 70 else "easy" if base >= 45 else "rest"
+    return result

@@ -83,6 +83,7 @@ struct TodayView: View {
         monitorAlert
         TodayPlanCard(plan: store.plan, date: today.date)
         if !store.done.isEmpty { TodayDoneCard(activities: store.done) }
+        WorkoutReviewsCard(days: 2)
         TodayBurnCard(energy: today.energy) { sheet = .food }
         TodayFoodCard(energy: today.energy) { sheet = .food }
         if let movement = store.movement { TodayWalkCard(data: movement) }

@@ -239,6 +239,7 @@ public final class DemoDataSource: DataSource, @unchecked Sendable {
         case ("POST", "/today/refresh"): return try json(["refreshed": false])
         case ("POST", "/workout/send"):
             return try json(["status": "skipped", "message": tr("Tryb demo: nie wysłano.", "Demo mode: not sent."), "skipped": [String]()] as [String: Any])
+        case ("GET", "/reviews"): return try json(["items": [Any]()])
         case ("POST", "/weight"), ("POST", "/bp"), ("POST", "/workouts"): return try json(["garmin": saved])
         default: break
         }

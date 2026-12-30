@@ -5,6 +5,7 @@ struct TrainingHistorySection: View {
         AsyncContent(load: { try await $0.trainingWeek() }) { week, _ in
             TrainingMovementCard(week: week)
         }
+        WorkoutReviewsCard(days: 30)
         AsyncContent(load: { try await $0.workouts() }) { workouts, _ in
             TrainingWorkoutsCard(workouts: workouts)
         }

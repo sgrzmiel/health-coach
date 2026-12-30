@@ -119,6 +119,15 @@ CREATE TABLE IF NOT EXISTS burn_overrides (
     date        TEXT PRIMARY KEY,
     kcal        REAL NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS workout_reviews (
+    key         TEXT PRIMARY KEY,
+    date        TEXT NOT NULL,
+    sport       TEXT NOT NULL,
+    text        TEXT NOT NULL,
+    model       TEXT,
+    created_at  TEXT NOT NULL
+);
 """
 
 

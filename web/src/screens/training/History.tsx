@@ -4,6 +4,7 @@ import { api, type Activity, type Workout } from "../../api";
 import { Meter } from "../../charts";
 import { dec, duration, int, num, shortDate, todayIso, WEEKDAY } from "../../format";
 import { Card, ConfirmButton, Empty, errorText, Icon, useLoad } from "../../ui";
+import Reviews from "../../Reviews";
 import { ExerciseInfo } from "./guide";
 import { SPORT } from "./labels";
 
@@ -48,6 +49,7 @@ export default function History() {
               {!!w.walk_minutes && ` ${t("Spacery osobno: {x}.", { x: duration(w.walk_minutes) })}`}</p>
           </Card>
         )}
+        <Reviews days={30} />
         <Card title={t("Siłownia")}>
           {error && <p className="note">{error}</p>}
           {!history.data ? <p className="muted">{history.error ?? t("Wczytuję…")}</p> : !history.data.items.length ? <Empty icon="train">{t("Pierwszy zapisany trening pojawi się tutaj.")}</Empty> : (

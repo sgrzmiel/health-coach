@@ -746,7 +746,10 @@ _sync_lock = threading.Lock()  # manual and scheduled sync must not overlap (tok
 @router.post("/sync")
 def post_sync() -> dict:
     with _sync_lock:
-        return _sync_all_sources()
+        result = _sync_all_sources()
+    from . import reviews
+    reviews.trigger()  # in the background: an assessment must not slow the sync down
+    return result
 
 
 def _sync_all_sources() -> dict:

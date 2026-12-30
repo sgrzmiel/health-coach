@@ -713,4 +713,8 @@ export const EN: Record<string, string> = {
   "Apple Team ID": "Apple Team ID",
   "Apple Key ID": "Apple Key ID",
   "Adres przekierowania do zarejestrowania:": "Redirect URI to register:",
+  "Ocena trenera": "Coach's assessment",
+  "Oceniam…": "Assessing…",
+  "Oceń ponownie": "Assess again",
+  "Oceń": "Assess",
 };

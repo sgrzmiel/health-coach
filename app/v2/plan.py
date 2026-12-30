@@ -251,7 +251,9 @@ def _template(ws: date, current: date, settings: dict, rationale: list[str]) -> 
 
     if n_cardio:
         chosen = [ws + timedelta(days=long_day)]
-        free = [d for d in dates if d not in plan and d != chosen[0]]
+        # the day after strength is a rest day
+        after = {d + timedelta(days=1) for d in [*strength, *previous]}
+        free = [d for d in dates if d not in plan and d not in after and d != chosen[0]]
         while free and len(chosen) < n_cardio:
             best = max(free, key=lambda d: (min(abs((d - c).days) for c in chosen), -d.toordinal()))
             chosen.append(best)
@@ -491,6 +493,14 @@ def build_week(start: date) -> dict:
         if override:
             item = {k: override[k] for k in ("kind", "title", "detail", "duration_min", "zone", "day_id")}
             item.update(title=_stored_text(item["title"]), detail=_stored_text(item["detail"]))
+
+        before = history.get(d - timedelta(days=1))
+        lifted = bool(before and before["strength"] is not None) or bool(
+            d > today and days and days[-1]["kind"] == "strength" and days[-1]["status"] != "missed")
+        if d >= today and lifted and item["kind"] in TRAINING and not did(d, item["kind"]):
+            item = _item("rest", tr("Odpoczynek po siłowni", "Rest after strength"),
+                         tr("Dzień po siłowni bez treningu. Spacer z psem jak zwykle.",
+                            "No training the day after strength. Walk the dog as usual."))
 
         done = did(d, item["kind"]) and (d <= today)
         status = "done" if done else "today" if d == today else "missed" if d < today else "planned"

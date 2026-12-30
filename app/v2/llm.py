@@ -199,9 +199,9 @@ def _anthropic(model: str, system_stable: str, system_dynamic: str, history: lis
     kwargs = dict(
         model=model,
         max_tokens=MAX_TOKENS,
-        system=[
+        system=[  # the API rejects an empty text block
             {"type": "text", "text": system_stable, "cache_control": {"type": "ephemeral"}},
-            {"type": "text", "text": system_dynamic},
+            *([{"type": "text", "text": system_dynamic}] if system_dynamic else []),
         ],
         messages=[*history, {"role": "user", "content": content}],
         output_config=output_config,

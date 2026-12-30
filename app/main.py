@@ -25,7 +25,7 @@ from .garmin import auth as garmin_auth, sync as garmin_sync
 from .v2 import coach as v2_coach, core as v2_core, training as v2_training
 from .v2 import labs as v2_labs, movement as v2_movement, performance as v2_performance
 from .v2 import push as v2_push
-from .v2 import report as v2_report
+from .v2 import report as v2_report, reviews as v2_reviews
 from .v2 import gymlab as v2_gymlab, plan as v2_plan, sleep as v2_sleep, targets as v2_targets
 
 log = logging.getLogger(__name__)
@@ -52,7 +52,7 @@ WEB_DIR = Path(__file__).parent.parent / "web" / "dist"
 v2.init()
 for _router in (
     v2_core.router, v2_coach.router, v2_gymlab.router, v2_training.router, v2_plan.router, v2_targets.router, v2_sleep.router,
-    v2_performance.router, v2_labs.router, v2_movement.router, v2_push.router, v2_report.router,
+    v2_performance.router, v2_labs.router, v2_movement.router, v2_push.router, v2_report.router, v2_reviews.router,
 ):
     app.include_router(_router, prefix="/api/v2")
 app.include_router(keys.router, prefix="/api/v2")
@@ -292,7 +292,9 @@ def garmin_mfa(req: GarminMFA) -> dict:
 def garmin_sync_endpoint(req: SyncRequest) -> dict:
     if not garmin_auth.is_logged_in():
         raise HTTPException(status_code=400, detail="Garmin not logged in")
-    return garmin_sync.sync_all(days=req.days)
+    result = garmin_sync.sync_all(days=req.days)
+    v2_reviews.trigger()
+    return result
 
 
 @app.post("/api/garmin/enrich", dependencies=[Depends(auth.require_auth)])
