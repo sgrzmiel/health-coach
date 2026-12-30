@@ -7,11 +7,11 @@ final class AppSession: ObservableObject {
 
     @Published private(set) var phase: Phase = .checking
     @Published private(set) var isDemo = false
-    /// false when the server has no APP_PASSWORD (or in demo mode).
-    @Published private(set) var passwordMode = false
+    /// What the server at `authServer` last said about signing in.
+    @Published private(set) var auth: AuthStatus?
+    @Published private(set) var authServer: String?
     @Published var serverText: String
     @Published var rememberPassword: Bool
-    @Published var showAccess = false
     @Published var loginError: String?
     @Published private(set) var busy = false
     @Published var garminNotice: GarminPush?
@@ -29,12 +29,12 @@ final class AppSession: ObservableObject {
     private(set) var api: APIClient
     private(set) var serverURL: URL?
     private var relogin = false
-    /// Set after the Access sheet closed, so a still-blocked server does not reopen it in a loop.
-    private var accessJustCompleted = false
     private var lastRelogin = Date.distantPast
 
     private static let serverKey = "serverURL"
     private static let rememberKey = "rememberPassword"
+    /// Server and e-mail of whoever the local drafts belong to.
+    private static let profileKey = "lastProfile"
     /// Empty on purpose: the repository is public, so the owner types the address once.
     static let defaultServer = ""
 
@@ -63,7 +63,8 @@ final class AppSession: ObservableObject {
     func startDemo() {
         api = APIClient(source: DemoDataSource())
         isDemo = true
-        passwordMode = false
+        auth = nil
+        authServer = nil
         loginError = nil
         section = .today
         activateDrafts()
@@ -82,7 +83,10 @@ final class AppSession: ObservableObject {
         activateDrafts()
         CoachOutbox.shared.reset()
         CoachOutbox.shared.draft = ""
-        if !keepWorkout { TrainingDraftStore.shared.draft = nil }
+        guard !keepWorkout else { return }
+        TrainingDraftStore.shared.draft = nil
+        UserDefaults.standard.removeObject(forKey: TrainingFocusStore.key)
+        UserDefaults.standard.removeObject(forKey: "trainingSection")
     }
 
     private func useServer() -> Bool {
@@ -102,6 +106,19 @@ final class AppSession: ObservableObject {
         return true
     }
 
+    /// The status of the server whose address is in the field, nil after the address was edited.
+    var serverAuth: AuthStatus? {
+        HTTPDataSource.normalize(serverText)?.absoluteString == authServer ? auth : nil
+    }
+
+    private func loadAuth() async throws -> AuthStatus {
+        let status = try await api.authStatus()
+        auth = status
+        authServer = serverURL?.absoluteString
+        UserDefaults.standard.set(serverText, forKey: Self.serverKey)
+        return status
+    }
+
     /// Checks the session, logging in with the remembered password if needed.
     func connect() async {
         guard useServer(), let server = serverURL else { return }
@@ -109,19 +126,27 @@ final class AppSession: ObservableObject {
         loginError = nil
         defer { busy = false }
         do {
-            let status = try await api.authStatus()
-            passwordMode = status.mode == "password"
+            let status = try await loadAuth()
             if status.authenticated {
                 signedIn()
-            } else if let password = PasswordStore.load(server: server.absoluteString) {
+            } else if status.allowsPassword, let password = PasswordStore.load(server: server.absoluteString) {
                 try await api.login(password: password)
                 signedIn()
             } else {
-                accessJustCompleted = false
                 phase = .signedOut
             }
         } catch {
             fail(error)
+        }
+    }
+
+    /// Updates the sign-in options on the login screen (the owner may have just configured a provider).
+    func refreshAuth() async {
+        guard phase == .signedOut, !busy, HTTPDataSource.normalize(serverText) != nil,
+              UserDefaults.standard.string(forKey: Self.serverKey) == serverText, useServer() else { return }
+        if let status = try? await api.authStatus() {
+            auth = status
+            authServer = serverURL?.absoluteString
         }
     }
 
@@ -138,7 +163,29 @@ final class AppSession: ObservableObject {
             } else {
                 PasswordStore.delete(server: server.absoluteString)
             }
-            passwordMode = true
+            _ = try await loadAuth()
+            signedIn()
+        } catch {
+            fail(error)
+        }
+    }
+
+    /// OAuth sign-in. `authenticate` shows the browser and returns the healthcoach:// callback, nil if the user closed it.
+    func signIn(with provider: AuthProvider, authenticate: (URL) async throws -> URL?) async {
+        guard !busy, useServer(), let server = serverURL else { return }
+        busy = true
+        loginError = nil
+        defer { busy = false }
+        do {
+            let pkce = PKCE()
+            let request = APIRequest("GET", "/api/auth/\(provider.rawValue)/start",
+                                     query: [("next", "app"), ("challenge", pkce.challenge)])
+            guard let url = HTTPDataSource(baseURL: server).url(for: request),
+                  let callback = try await authenticate(url) else { return }
+            try await api.exchange(code: PKCE.code(from: callback), verifier: pkce.verifier)
+            guard try await loadAuth().authenticated else { throw AuthCallbackError.failed }
+            // The account replaces whatever password this device remembered for the server.
+            PasswordStore.delete(server: server.absoluteString)
             signedIn()
         } catch {
             fail(error)
@@ -147,18 +194,24 @@ final class AppSession: ObservableObject {
 
     private func signedIn() {
         UserDefaults.standard.set(serverText, forKey: Self.serverKey)
-        accessJustCompleted = false
         activateDrafts()
+        enterProfile()
         phase = .signedIn
         reloadData()
+    }
+
+    /// Another account or server must not see the drafts left by the previous one.
+    private func enterProfile() {
+        let profile = "\(serverURL?.absoluteString ?? "")|\(auth?.email?.lowercased() ?? "")"
+        if let previous = UserDefaults.standard.string(forKey: Self.profileKey), previous != profile {
+            clearDrafts(keepWorkout: false)
+        }
+        UserDefaults.standard.set(profile, forKey: Self.profileKey)
     }
 
     private func fail(_ error: Error) {
         phase = .signedOut
         switch error {
-        case APIError.accessRequired:
-            loginError = error.localizedDescription
-            if !accessJustCompleted { showAccess = true }
         case APIError.server(let status, _) where status == 401:
             if let server = serverURL { PasswordStore.delete(server: server.absoluteString) }
             loginError = tr("Nieprawidłowe hasło", "Wrong password")
@@ -167,19 +220,8 @@ final class AppSession: ObservableObject {
         }
     }
 
-    /// The Access sheet copied its cookies; try again.
-    func accessFinished() async {
-        showAccess = false
-        accessJustCompleted = true
-        await connect()
-    }
-
     private func authFailed(_ error: APIError) async {
         guard !isDemo, phase == .signedIn else { return }
-        if error == .accessRequired {
-            showAccess = true
-            return
-        }
         guard !relogin, let server = serverURL else { return }
         // Requests still refused right after a successful login: the cookie does not stick, do not loop.
         guard let password = PasswordStore.load(server: server.absoluteString),
@@ -211,21 +253,22 @@ final class AppSession: ObservableObject {
     func signOut() async {
         clearDrafts(keepWorkout: false)
         let wasDemo = isDemo
-        // Leave the signed-in screens first, so that answers to the logout cannot bring up a sign-in sheet.
+        // Leave the signed-in screens first, so that answers to the logout cannot bring them back.
         phase = .signedOut
         isDemo = false
         loginError = nil
-        showAccess = false
         garminNotice = nil
         section = .today
         guard !wasDemo else { return }
+        auth?.authenticated = false
+        auth?.email = nil
         busy = true
         defer { busy = false }
         try? await api.logout()
         if let server = serverURL {
             PasswordStore.delete(server: server.absoluteString)
-            if let host = server.host { await AccessModel.forget(host) }
+            let cookies = HTTPCookieStorage.shared
+            for cookie in cookies.cookies(for: server) ?? [] { cookies.deleteCookie(cookie) }
         }
-        UserDefaults.standard.removeObject(forKey: Self.serverKey)
     }
 }

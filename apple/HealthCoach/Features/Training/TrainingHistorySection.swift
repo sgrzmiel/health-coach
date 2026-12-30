@@ -19,9 +19,9 @@ private struct TrainingMovementCard: View {
 
     var body: some View {
         let longest = max(30, week.days.compactMap(\.minutes).max() ?? 0)
-        let cardio = max(0, week.days.reduce(0) { $0 + $1.activities } - (week.strength_sessions ?? 0))
+        let cardio = week.cardio_sessions ?? max(0, week.days.reduce(0) { $0 + $1.activities } - (week.strength_sessions ?? 0))
 
-        Card(tr("Ruch w tym tygodniu", "Movement this week")) {
+        Card(tr("Treningi w tym tygodniu", "Training this week")) {
             HStack(alignment: .bottom, spacing: 8) {
                 ForEach(week.days) { day in
                     VStack(spacing: 4) {
@@ -42,10 +42,14 @@ private struct TrainingMovementCard: View {
                 }
             }
             target(tr("Siła", "Strength"), week.strength_sessions, week.target.strength, .purple)
-            target(tr("Aktywności", "Activities"), cardio, week.target.cardio, .blue)
-            Text(tr("\(Fmt.duration(minutes: week.minutes_total)) ruchu, w tym \(Fmt.duration(minutes: week.z2_minutes)) w strefie 2. Kropka = dzień z siłą.",
-                    "\(Fmt.duration(minutes: week.minutes_total)) of movement, \(Fmt.duration(minutes: week.z2_minutes)) of it in zone 2. A dot marks a strength day."))
+            target("Cardio", cardio, week.target.cardio, .blue)
+            Text(tr("\(Fmt.duration(minutes: week.minutes_total)) treningu, w tym \(Fmt.duration(minutes: week.z2_minutes)) w strefie 2. Kropka = dzień z siłą.",
+                    "\(Fmt.duration(minutes: week.minutes_total)) of training, \(Fmt.duration(minutes: week.z2_minutes)) of it in zone 2. A dot marks a strength day."))
                 .font(.caption).foregroundStyle(.secondary)
+            if let walked = week.walk_minutes, walked > 0 {
+                Text(tr("Spacery osobno: \(Fmt.duration(minutes: walked)).", "Walks, counted apart: \(Fmt.duration(minutes: walked))."))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -151,16 +155,23 @@ private struct TrainingActivitiesCard: View {
     @State private var all = false
 
     var body: some View {
+        let training = activities.filter { !$0.trainingIsWalk }
+        let walks = activities.filter(\.trainingIsWalk)
+
         Card(tr("Aktywności · 30 dni", "Activities · 30 days")) {
             if activities.isEmpty {
                 EmptyStateView(icon: "figure.outdoor.cycle", text: tr("Brak aktywności z zegarka w tym okresie.", "No watch activities in this period."))
             }
-            ForEach(all ? activities : Array(activities.prefix(7))) { TrainingActivityRow(activity: $0) }
-            if activities.count > 7 {
-                Button(all ? tr("Zwiń", "Show less") : tr("Pokaż wszystkie (\(activities.count))", "Show all (\(activities.count))")) {
+            ForEach(all ? training : Array(training.prefix(7))) { TrainingActivityRow(activity: $0) }
+            if training.count > 7 {
+                Button(all ? tr("Zwiń", "Show less") : tr("Pokaż wszystkie (\(training.count))", "Show all (\(training.count))")) {
                     withAnimation { all.toggle() }
                 }
                 .buttonStyle(.borderless)
+            }
+            if !walks.isEmpty {
+                Label(trainingWalkSummary(walks), systemImage: "figure.walk")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
     }

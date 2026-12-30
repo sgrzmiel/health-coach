@@ -32,6 +32,8 @@ const PATHS = {
   heart: "M12 20s-8-4.6-8-10.5A4.5 4.5 0 0 1 12 6.7a4.500 4.500 0 0 1 8 2.8C20 15.4 12 20 12 20Z",
   trash: "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3",
   list: "M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01",
+  scale: "M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM8 10.5a5.5 5.5 0 0 1 8 0M12 12l1.5-3",
+  meal: "M7 3v6a2.5 2.5 0 0 0 5 0V3M9.5 11.5V21M9.5 3v5M18 21V3c-2 1.2-3 3.8-3 7v4h3",
   info: "M12 11v6M12 7.5v.01M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z",
   warn: "M12 9.5v4M12 17v.01M10.3 4.3 2.7 18a2 2 0 0 0 1.7 3h15.2a2 2 0 0 0 1.7-3L13.7 4.3a2 2 0 0 0-3.4 0Z",
 } as const;
@@ -66,6 +68,14 @@ export const Card = ({ title, action, children, className = "", style }: {
     {(title || action) && <header className="card-head">{title && <h2>{title}</h2>}{action}</header>}
     {children}
   </section>
+);
+
+/** A card that shows only its title until asked: detail stays one tap away. */
+export const Fold = ({ title, meta, children }: { title: React.ReactNode; meta?: React.ReactNode; children: React.ReactNode }) => (
+  <details className="card fold">
+    <summary><h2>{title}</h2>{meta != null && <span className="muted">{meta}</span>}<Icon name="down" size={16} /></summary>
+    <div>{children}</div>
+  </details>
 );
 
 export const Loading = ({ error, retry }: { error: string | null; retry: () => void }) =>

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { api, type NextWorkout, type PlanDay, type PlanKind, type PlanSettings } from "../../api";
 import { ProgressRing } from "../../charts";
 import { longDate, mondayOf, parseDate, parseNum, shortDate, todayIso, WEEKDAY, weekdayShort } from "../../format";
-import { Card, errorText, Field, Icon, Loading, Segmented, Sheet, Stepper, useLoad } from "../../ui";
+import { errorText, Field, Fold, Icon, Loading, Segmented, Sheet, Stepper, useLoad } from "../../ui";
 import type { Draft } from "./draft";
 import { CARDIO_TYPE, KIND, PLAN_STATUS } from "./labels";
 import TodayWorkout from "./TodayWorkout";
@@ -23,9 +23,17 @@ export default function Week({ draft, onStart }: { draft: Draft | null; onStart:
   const end = parseDate(start);
   end.setDate(end.getDate() + 6);
 
+  const planned = shift === 0 ? p?.days.find((d) => d.date === todayIso()) : undefined;
+  const strengthDay = planned?.kind === "strength" ? planned : null;
+  const workoutFirst = !!strengthDay && strengthDay.status !== "done";
+  const session = shift === 0 && (plan.data || plan.error) ? (
+    <div key="today" className="wk-today"><TodayWorkout dayId={strengthDay?.day_id} draft={draft} onStart={onStart} /></div>
+  ) : null;
+
   return (
-    <div className="cols">
-      <div className="col">
+    <div className="week-layout">
+      {workoutFirst && session}
+      <div key="week" className="wk-week">
         <div className="weeknav">
           <button type="button" className="icon-btn" aria-label={t("Poprzedni tydzień")} onClick={() => setShift(shift - 1)}><Icon name="back" size={18} /></button>
           <div>
@@ -35,31 +43,29 @@ export default function Week({ draft, onStart }: { draft: Draft | null; onStart:
           <button type="button" className="icon-btn" aria-label={t("Następny tydzień")} onClick={() => setShift(shift + 1)}><Icon name="chevron" size={18} /></button>
         </div>
         {!p ? <Loading error={plan.error} retry={plan.reload} /> : (
-          <>
-            <Card>
-              <div className="plan-summary">
-                <ProgressRing value={p.summary.planned ? p.summary.done / p.summary.planned : null} color="var(--c-strength)" size={68} stroke={8} label={t("Zrobione treningi")}>
-                  {p.summary.done}/{p.summary.planned}
-                </ProgressRing>
-                <dl>
-                  <div><dt>{t("Siła")}</dt><dd>{p.summary.strength}<small>×</small></dd></div>
-                  <div><dt>{t("Kondycja")}</dt><dd>{p.summary.cardio}<small>×</small></dd></div>
-                  <div><dt>{t("Strefa 2")}</dt><dd>{p.summary.z2_min}<small> min</small></dd></div>
-                </dl>
-              </div>
-            </Card>
+          <div className="card week-card">
+            <div className="plan-summary">
+              <ProgressRing value={p.summary.planned ? p.summary.done / p.summary.planned : null} color="var(--c-strength)" size={56} stroke={7} label={t("Zrobione treningi")}>
+                {p.summary.done}/{p.summary.planned}
+              </ProgressRing>
+              <dl>
+                <div><dt>{t("Siła")}</dt><dd>{p.summary.strength}<small>×</small></dd></div>
+                <div><dt>{t("Kondycja")}</dt><dd>{p.summary.cardio}<small>×</small></dd></div>
+                <div><dt>{t("Strefa 2")}</dt><dd>{p.summary.z2_min}<small> min</small></dd></div>
+              </dl>
+            </div>
             <div className="days">
               {p.days.map((d) => <DayRow key={d.date} d={d} onOpen={() => setOpenDate(d.date)} />)}
             </div>
-          </>
+          </div>
         )}
       </div>
-      <div className="col">
-        {shift === 0 && <TodayWorkout draft={draft} onStart={onStart} />}
+      {!workoutFirst && session}
+      <div key="more" className="wk-more">
         {p && !!p.rationale.length && (
-          <Card title={t("Dlaczego tak")}>
+          <Fold title={t("Dlaczego tak")}>
             <ul className="list">{p.rationale.map((r, i) => <li key={i} className="muted" style={{ padding: "8px 0" }}>{r}</li>)}</ul>
-          </Card>
+          </Fold>
         )}
         <button type="button" className="btn block" onClick={() => setSettings(true)}><Icon name="gear" size={18} />{t("Ustawienia planu")}</button>
       </div>
@@ -75,9 +81,9 @@ function DayRow({ d, onOpen }: { d: PlanDay; onOpen: () => void }) {
   // done and missed read as part of the meta line, so the title keeps the full row width
   const status = d.status === "done" || d.status === "missed" ? PLAN_STATUS[d.status] : d.overridden && d.status === "planned" ? t("Zmienione") : null;
   return (
-    <button type="button" className={`card day tap k-${d.kind} ${today ? "is-today" : ""} ${d.kind === "rest" ? "is-rest" : ""} ${d.status === "missed" ? "is-missed" : ""}`} onClick={onOpen}>
+    <button type="button" className={`day tap k-${d.kind} ${today ? "is-today" : ""} ${d.kind === "rest" ? "is-rest" : ""} ${d.status === "missed" ? "is-missed" : ""}`} onClick={onOpen}>
       <span className="day-date"><small>{weekdayShort(d.date)}</small><b>{parseDate(d.date).getDate()}</b></span>
-      <span className="badge-icon big-icon" style={{ width: 40, height: 40 }}><Icon name={KIND[d.kind].icon} size={20} /></span>
+      <span className="badge-icon"><Icon name={KIND[d.kind].icon} size={18} /></span>
       <span>
         <h3>{d.title}</h3>
         {(meta || status) && (

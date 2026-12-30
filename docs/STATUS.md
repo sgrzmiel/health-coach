@@ -26,3 +26,7 @@ Szczegóły osobiste: `private/STATUS-full.md` (poza gitem).
 ## Kroki i dystans
 - Karta na „Dziś” i ekran `#/ruch` (tydzień, miesiąc, rok; `GET /api/v2/movement`).
 - Sync pobiera dzienne kroki i dystans; przy pierwszym uruchomieniu 2 lata wstecz. Historia aktywności jest krótsza niż historia kroków.
+
+## Konta i profile (backend)
+- Logowanie Google/Apple, osobne dane i klucze dla każdego profilu, `GET/PUT /api/v2/keys`; testy w `tests/test_accounts.py`.
+- Niesprawdzone z prawdziwym Google i Apple; niewdrożone. Na serwerze: `OWNER_EMAIL`, `PUBLIC_URL`, klucze w Ustawieniach, potem można zdjąć Cloudflare Access.

@@ -20,7 +20,7 @@ Reuse existing modules (`app/db.py`, `withings.py`, `fitatu.py`, `garmin/`). Do 
 - Unknown = `null`, never a guess. Every data source exposes freshness.
 - Dates are local `YYYY-MM-DD`; "today" = server local date.
 - Auth: every `/api/*` route needs the session cookie except `/api/health`, `/api/auth/*`, `/api/withings/callback`
-  (enforced by middleware). Frontend: on 401 show login (`POST /api/auth/login {password}`, `GET /api/auth/status`).
+  (enforced by middleware). The app is safe to expose without a proxy login; see "Accounts and profiles".
 - Errors: `{"detail": "<Polish message>"}`.
 - Tests use a temp DB (set `db.DB_PATH` before first `db.conn()`), never `health.db`, and no network.
 
@@ -159,3 +159,46 @@ Exercise mapping: `app/v2/garmin_names.py`; unmapped exercises are left out and 
 
 ### doctor report (`app/v2/report.py`)
 `GET /report/doctor` → self-contained print-ready A4 HTML (not JSON); language from the `lang` cookie. Facts only: no diagnosis, no app scores.
+
+## Accounts and profiles
+
+Identity is a verified email. Allowlist: `OWNER_EMAIL` (server `.env` only) plus `ALLOWED_EMAILS`.
+`app/profiles.py` (identity, paths, keys), `app/auth.py` (sessions), `app/oauth.py`, `app/keys.py`.
+
+| | owner | anyone else |
+|---|---|---|
+| database | `health.db` | `profiles/<id>/health.db` |
+| raw data, program | `data/` | `profiles/<id>/data/` |
+| profile, memory seed, lab PDFs | `prompts/profile.md`, `docs/private/` | `profiles/<id>/profile.md`, `memory_seed.json`, `docs/private/` |
+| Garmin tokens | `~/.garminconnect` | `profiles/<id>/garmin/` |
+| keys | `.env` | `profiles/<id>/profile.env` |
+
+`<id>` = first 24 hex of sha256(email). The middleware sets a contextvar (default: owner). A bare
+`threading.Thread` does not inherit it: pass paths in. Read integration keys only with `profiles.key()`,
+never `os.environ`: other profiles must not fall back to the owner's keys. New per-user files go through
+`profiles.owned()` / `db.root()`; module caches must be keyed by profile or path.
+
+### Sign-in API
+- `GET /api/auth/status` -> `{authenticated, mode: "open"|"password"|"oauth", password: bool, providers: ("google"|"apple")[], email|null}`
+- `GET /api/auth/{provider}/start?next=web|app&challenge=` -> 302. `challenge` = base64url(sha256(verifier)) without padding, required for `app`.
+- `GET|POST /api/auth/{provider}/callback`: web -> session cookie and 302 `/` (`/?auth_error=not_allowed|failed`);
+  app -> `healthcoach://auth?code=` (single use, 2 min) or `?error=`.
+- `POST /api/auth/exchange {code, verifier}` -> `{ok: true}` and the session cookie.
+- `POST /api/auth/login {password}`, `POST /api/auth/logout`.
+
+Sessions: owner database, token stored hashed, 30 days, `Secure` over https. A provider is offered when
+`OWNER_EMAIL` and all its keys are set. Password login works until the owner's first successful Google/Apple
+sign-in (file `.oauth_confirmed`); `ALLOW_PASSWORD_LOGIN=1` turns it back on. "open" (nothing configured)
+serves only direct local clients. Writes with `Sec-Fetch-Site: cross-site|same-site` are refused (except
+Apple's callback); auth endpoints are rate limited; `/docs` and `/openapi.json` are off.
+
+Server settings: `PUBLIC_URL` (base of redirect URIs; otherwise taken from the request),
+`WITHINGS_REDIRECT_URI` (default `PUBLIC_URL/api/withings/callback`, else localhost:8001).
+Redirect URIs to register: `<PUBLIC_URL>/api/auth/google/callback`, `<PUBLIC_URL>/api/auth/apple/callback`.
+
+### Keys API
+`GET /api/v2/keys` -> `{owner, items:[{key, group:"ai"|"garmin"|"fitatu"|"withings"|"login", secret, set, value|null, preview|null}]}`
+(`value` only for non-secrets; `preview` = last 4 of API keys and client secrets, never of passwords or the Apple key).
+`PUT /api/v2/keys {updates:{KEY: value}}` -> same shape; `""` clears; single line only except `APPLE_PRIVATE_KEY`;
+`login` keys and `ALLOWED_EMAILS` are owner only. Applies without restart.
+`/api/settings/env` answers 410; `GET /api/settings` returns no keys.

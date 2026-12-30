@@ -13,7 +13,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from .. import db
+from .. import db, profiles
 from . import food, i18n, llm
 from .i18n import tr
 
@@ -33,6 +33,14 @@ MODE_PL = {"normal": "normalny", "sick": "choroba", "travel": "delegacja", "brea
 _lock = threading.Lock()
 
 
+def _profile_path() -> Path:
+    return profiles.owned(PROFILE_PATH, "profile.md")
+
+
+def _seed_path() -> Path:
+    return profiles.owned(SEED_PATH, "memory_seed.json")
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -48,11 +56,11 @@ def _fail(status: int, detail: str) -> HTTPException:
 
 def _seed_memory() -> None:
     """One-time seed from a gitignored file, only into an empty memory."""
-    if db.get_config("memory_seeded") or not SEED_PATH.exists():
+    if db.get_config("memory_seeded") or not _seed_path().exists():
         return
     if not db._qone("SELECT 1 FROM memory_items LIMIT 1"):
         try:
-            items = json.loads(SEED_PATH.read_text(encoding="utf-8"))
+            items = json.loads(_seed_path().read_text(encoding="utf-8"))
         except ValueError:
             return
         for item in items:
@@ -266,8 +274,8 @@ def _week_plan(day: str) -> Optional[dict]:
 
 def _stable_prompt(memory: list[dict]) -> str:
     parts = [PROMPT_PATH.read_text(encoding="utf-8")]
-    if PROFILE_PATH.exists():
-        parts.append("## Profil (może być nieaktualny)\n" + PROFILE_PATH.read_text(encoding="utf-8"))
+    if _profile_path().exists():
+        parts.append("## Profil (może być nieaktualny)\n" + _profile_path().read_text(encoding="utf-8"))
     lines = [f"- [id {m['id']}] ({m['category']}) {m['text']}" for m in memory]
     parts.append("## Pamięć (nowsza i ważniejsza niż profil)\n" + ("\n".join(lines) or "- pusto"))
     equipment = db._qa("SELECT name, detail FROM equipment ORDER BY position, id")

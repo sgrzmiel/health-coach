@@ -10,8 +10,8 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from .. import db, gym
-from . import i18n, push, readiness, variants
+from .. import db, gym, profiles
+from . import i18n, plan, push, readiness, variants
 from .catalog import CATALOG, DEFAULT_REST_S
 from .i18n import dec, t, tr
 
@@ -33,6 +33,10 @@ def _ex(key: str, name: str, sets: int, reps: str, rule: str, aliases: list[str]
 def _from_catalog(key: str, **overrides) -> dict:
     entry = {k: v for k, v in CATALOG[key].items() if k not in ("pattern", "muscles", "equipment")}
     return {**entry, "weight_kg": None, **overrides}
+
+
+def program_path():
+    return profiles.owned(PROGRAM_PATH, "data", "training_program.json")
 
 
 # Generic fallback. The personal program (loads, order, cues) lives in PROGRAM_PATH.
@@ -66,7 +70,7 @@ def _rest(exercise: dict) -> int:
 def load_program() -> dict:
     """Normalised program. A legacy file (flat "exercises") becomes a single day, unchanged."""
     try:
-        custom = json.loads(PROGRAM_PATH.read_text(encoding="utf-8"))
+        custom = json.loads(program_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         custom = {}
     program = {**DEFAULT_PROGRAM, **custom}
@@ -143,6 +147,8 @@ def get_activities(days: int = 30) -> dict:
             "zones": _zones(r),
             "hr_drift_pct": r["hr_drift_pct"],
         })
+    # Newest day first; within a day strength, cycling, other cardio, then walks.
+    items.sort(key=lambda i: (i["date"], -readiness.sport_rank(i["sport"]), i["start_time"] or ""), reverse=True)
     return {"items": items}
 
 
@@ -156,22 +162,29 @@ def get_week(date: Optional[str] = None) -> dict:
         "SELECT date, SUM(duration_min) AS duration_min FROM gym_sessions "
         "WHERE date BETWEEN ? AND ? GROUP BY date", (dates[0], dates[-1]))}
 
+    cardio_done = plan.cardio_days(start)
+    strength_done = {d.isoformat() for d in plan.strength_days(start, start + timedelta(days=6))}
     days, z2_seconds = [], 0
     for iso in dates:
         acts = [r for r in rows if r["start_time_local"][:10] == iso]
+        walks = [r for r in acts if r["sport"] in readiness.WALK_SPORTS]
+        acts = [r for r in acts if r["sport"] not in readiness.WALK_SPORTS]  # walks are reported apart
         garmin_strength = any(a["sport"] == readiness.STRENGTH_SPORT for a in acts)
         # A manual log on a day with a Garmin strength activity is the same session.
         manual_only = iso in manual and not garmin_strength
         minutes = sum(a["duration_s"] or 0 for a in acts) / 60 + (manual[iso] if manual_only else 0)
         days.append({"date": iso, "activities": len(acts) + manual_only, "minutes": round(minutes),
-                     "load": round(sum(a["training_load"] or 0 for a in acts)),
-                     "strength": garmin_strength or manual_only})
+                     "walk_minutes": round(sum(a["duration_s"] or 0 for a in walks) / 60),
+                     "load": round(sum(a["training_load"] or 0 for a in acts + walks)),
+                     "strength": iso in strength_done})
         z2_seconds += sum(z["seconds"] for a in acts for z in (_zones(a) or []) if z["zone"] == 2)
 
     return {"week_start": dates[0], "days": days,
             "minutes_total": sum(d["minutes"] for d in days),
+            "walk_minutes": sum(d["walk_minutes"] for d in days),
             "z2_minutes": round(z2_seconds / 60),
-            "strength_sessions": sum(d["strength"] for d in days),
+            "strength_sessions": len(strength_done),
+            "cardio_sessions": len(cardio_done),
             "target": load_program()["targets"]}
 
 

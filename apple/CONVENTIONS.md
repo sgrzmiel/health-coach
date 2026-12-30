@@ -51,7 +51,7 @@ colours `Tone.color`, `Verdict.color/icon/word`, `Band.color`, `Mode.name`.
 
 ## API
 `session.api` is an `APIClient` (real server or demo, same calls); method list in `Core/APIClient.swift`.
-Errors are `APIError` with a ready `localizedDescription`. 401 and Cloudflare Access are handled centrally: do nothing special.
+Errors are `APIError` with a ready `localizedDescription`. 401 is handled centrally: do nothing special.
 After a change that affects other screens call `session.reloadData()`.
 
 Model properties are the JSON keys (snake_case), 1:1 with `web/src/api.ts`. Optional = unknown: show a dash, never zero.

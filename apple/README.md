@@ -13,13 +13,14 @@ a aplikacja webowa działa równolegle bez zmian.
 
 ## Logowanie
 - Przy pierwszym uruchomieniu wpisz adres serwera (np. produkcyjny albo `http://localhost:8001`); aplikacja go zapamięta. Adresu nie ma w kodzie, bo repo jest publiczne.
-- Przed serwerem stoi Cloudflare Access: aplikacja otwiera okno z kodem z e-maila i przejmuje ciasteczka. Potem hasło aplikacji.
+- Po „Połącz” widać przyciski „Zaloguj przez Google/Apple” dla dostawców skonfigurowanych na serwerze (systemowe okno logowania, powrót przez `healthcoach://auth`). Hasło aplikacji działa, dopóki serwer je dopuszcza.
 - Hasło (jeśli zaznaczysz) trafia tylko do pęku kluczy.
+- Klucze i połączenia (Garmin, Fitatu, Withings, modele AI; właściciel także klucze logowania) ustawia się w Ustawieniach.
 - **Tryb demo:** przycisk na ekranie logowania albo argument `-demo` (Edit Scheme → Run → Arguments). Dane są fikcyjne, bez serwera.
 
 ## Ograniczenia
 - Bez trybu offline i bez powiadomień; dane widać tylko przy połączeniu z serwerem.
-- Sesja Cloudflare wygasa zgodnie z ustawieniami Access, wtedy trzeba znów podać kod.
+- Sesja wygasa po 30 dniach, wtedy trzeba zalogować się ponownie.
 - Po HTTP działa tylko sieć lokalna (`localhost`, nazwy `.local`). Pod adresem IP w sieci iOS może zablokować połączenie (ATS): użyj nazwy `.local` lub HTTPS.
 - Telefon nie widzi `localhost` Maca: użyj nazwy `.local` komputera, a serwer uruchom z `--host 0.0.0.0` i hasłem.
 - Tryb demo pamięta tylko część zapisów i tylko do zamknięcia aplikacji.

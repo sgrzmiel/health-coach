@@ -53,8 +53,21 @@ public struct Items<T: Codable & Sendable>: Codable, Sendable { public var items
 
 public struct AuthStatus: Codable, Hashable, Sendable {
     public var authenticated: Bool
-    /// "password" or "open"
+    /// "open", "password" or "oauth"
     public var mode: String
+    /// Whether password sign-in is still available.
+    public var password: Bool?
+    /// Configured OAuth providers: "google", "apple".
+    public var providers: [String]?
+    public var email: String?
+
+    public var allowsPassword: Bool { password ?? (mode == "password") }
+    public var authProviders: [AuthProvider] { (providers ?? []).compactMap(AuthProvider.init) }
+}
+
+public enum AuthProvider: String, CaseIterable, Sendable {
+    case google, apple
+    public var name: String { self == .google ? "Google" : "Apple" }
 }
 
 /// Result of sending an entry on to Garmin.

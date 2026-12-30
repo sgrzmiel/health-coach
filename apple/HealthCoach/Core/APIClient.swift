@@ -3,7 +3,7 @@ import Foundation
 /// Typed access to every endpoint the web client uses. Contract: docs/ARCHITECTURE.md, web/src/api.ts.
 public struct APIClient: Sendable {
     public let source: DataSource
-    /// Called on `.unauthorized` and `.accessRequired`, so the app can show the sign-in screen.
+    /// Called on `.unauthorized`, so the app can show the sign-in screen.
     public var onAuthFailure: @Sendable (APIError) -> Void
     /// Called when a save reports what happened on Garmin's side.
     public var onGarmin: @Sendable (GarminPush) -> Void
@@ -22,7 +22,7 @@ public struct APIClient: Sendable {
         do {
             return try await source.send(request)
         } catch let error as APIError {
-            if error == .unauthorized || error == .accessRequired { onAuthFailure(error) }
+            if error == .unauthorized { onAuthFailure(error) }
             throw error
         }
     }
@@ -79,6 +79,33 @@ public struct APIClient: Sendable {
         _ = try await data(APIRequest("POST", "/api/auth/login", body: try JSONEncoder().encode(["password": password])))
     }
     public func logout() async throws { _ = try await data(APIRequest("POST", "/api/auth/logout")) }
+    /// Turns the one-time code of an OAuth sign-in into the session cookie.
+    public func exchange(code: String, verifier: String) async throws {
+        _ = try await data(APIRequest("POST", "/api/auth/exchange", body: try JSONEncoder().encode(["code": code, "verifier": verifier])))
+    }
+
+    // MARK: Keys and connections
+
+    public func keys() async throws -> KeysData { try await get("/keys") }
+    /// An empty value clears the key.
+    public func saveKeys(_ updates: [String: String]) async throws -> KeysData {
+        try await write("PUT", "/keys", ["updates": updates])
+    }
+    public func garminStatus() async throws -> GarminStatus { try await decode(GarminStatus.self, APIRequest("GET", "/api/garmin/status")) }
+    /// An empty body makes the server use the saved keys.
+    public func garminLogin() async throws -> GarminStatus {
+        try await decode(GarminStatus.self, APIRequest("POST", "/api/garmin/login", body: Data("{}".utf8), timeout: 60))
+    }
+    public func garminMFA(code: String) async throws -> GarminStatus {
+        try await decode(GarminStatus.self, APIRequest("POST", "/api/garmin/mfa", body: try JSONEncoder().encode(["code": code]), timeout: 60))
+    }
+    public func fitatuStatus() async throws -> ConnectionStatus { try await decode(ConnectionStatus.self, APIRequest("GET", "/api/fitatu/status")) }
+    public func fitatuLogin() async throws {
+        _ = try await data(APIRequest("POST", "/api/fitatu/login", body: Data("{}".utf8), timeout: 60))
+    }
+    public func fitatuDisconnect() async throws { _ = try await data(APIRequest("POST", "/api/fitatu/disconnect")) }
+    public func withingsStatus() async throws -> ConnectionStatus { try await decode(ConnectionStatus.self, APIRequest("GET", "/api/withings/status")) }
+    public func withingsDisconnect() async throws { _ = try await data(APIRequest("POST", "/api/withings/disconnect")) }
 
     // MARK: Today, weight, energy, health, sync, settings
 

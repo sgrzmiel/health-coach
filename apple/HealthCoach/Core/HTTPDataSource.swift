@@ -1,7 +1,7 @@
 import Foundation
 
-/// Talks to the FastAPI backend. Cookies (hc_session and the Cloudflare Access ones) live in
-/// `HTTPCookieStorage.shared`, which persists them between launches.
+/// Talks to the FastAPI backend. The session cookie (hc_session) lives in
+/// `HTTPCookieStorage.shared`, which persists it between launches.
 public final class HTTPDataSource: DataSource, @unchecked Sendable {
     public let baseURL: URL
     private let session: URLSession
@@ -76,12 +76,12 @@ public final class HTTPDataSource: DataSource, @unchecked Sendable {
         return data
     }
 
-    /// The API never redirects and always answers JSON, so anything else comes from a gate in front of it.
+    /// The API never redirects and always answers JSON, so anything else is not the API.
     static func check(status: Int, contentType: String?, data: Data, request: APIRequest) throws {
-        if (300..<400).contains(status) { throw APIError.accessRequired }
+        if (300..<400).contains(status) { throw APIError.notAPI }
         let html = (contentType ?? "").lowercased().contains("text/html")
         let gateStatus = (200..<300).contains(status) || status == 401 || status == 403
-        if html && gateStatus && (request.expectsJSON || status != 200) { throw APIError.accessRequired }
+        if html && gateStatus && (request.expectsJSON || status != 200) { throw APIError.notAPI }
         guard status >= 400 else { return }
         let detail = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["detail"] as? String
         // A wrong password on /api/auth/login is also 401; the caller tells them apart by the request.

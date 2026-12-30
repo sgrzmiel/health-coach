@@ -8,14 +8,14 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
 
-from .. import db
+from .. import db, profiles
 from . import auth
 
 RAW_DIR = db.ROOT / "data" / "raw"
 
 
 def _raw_path(kind: str, name: str) -> Path:
-    sub = RAW_DIR / kind / datetime.utcnow().strftime("%Y-%m")
+    sub = profiles.owned(RAW_DIR, "data", "raw") / kind / datetime.utcnow().strftime("%Y-%m")
     sub.mkdir(parents=True, exist_ok=True)
     return sub / name
 
@@ -23,7 +23,7 @@ def _raw_path(kind: str, name: str) -> Path:
 def _dump_raw(kind: str, name: str, payload: Any) -> str:
     path = _raw_path(kind, name)
     path.write_text(json.dumps(payload, indent=2, default=str))
-    return str(path.relative_to(db.ROOT))
+    return str(path.relative_to(db.root()))
 
 
 def _as_float(v: Any) -> Optional[float]:
@@ -450,9 +450,9 @@ def _persist_daily(d: date, api) -> bool:
             sleep_hours, sleep_score, sleep_deep_s, sleep_light_s, sleep_rem_s,
             sleep_awake_s, sleep_spo2_avg, sleep_respiration_avg, sleep_stress_avg,
             sleep_score_feedback, training_readiness, resting_hr, steps,
-            stress_avg, weight_kg, raw_path
+            stress_avg, weight_kg, raw_path, distance_m
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                  (SELECT weight_kg FROM garmin_daily_stats WHERE date = ?), ?)
+                  (SELECT weight_kg FROM garmin_daily_stats WHERE date = ?), ?, ?)
         ON CONFLICT(date) DO UPDATE SET
             body_battery_max = COALESCE(excluded.body_battery_max, body_battery_max),
             body_battery_min = COALESCE(excluded.body_battery_min, body_battery_min),
@@ -473,14 +473,15 @@ def _persist_daily(d: date, api) -> bool:
             steps = COALESCE(excluded.steps, steps),
             stress_avg = COALESCE(excluded.stress_avg, stress_avg),
             weight_kg = COALESCE(excluded.weight_kg, weight_kg),
-            raw_path = COALESCE(excluded.raw_path, raw_path)
+            raw_path = COALESCE(excluded.raw_path, raw_path),
+            distance_m = COALESCE(excluded.distance_m, distance_m)
         """,
         (
             iso, bb_max, bb_min, hrv_avg, hrv_status,
             sleep_hours, sleep_score, sleep_deep_s, sleep_light_s, sleep_rem_s,
             sleep_awake_s, sleep_spo2, sleep_resp, sleep_stress,
             sleep_feedback, readiness_score, resting_hr, steps,
-            stress_avg, iso, raw_path,
+            stress_avg, iso, raw_path, _as_float(summary.get("totalDistanceMeters")),
         ),
     )
     return True
@@ -501,18 +502,50 @@ def sync_daily_stats(days: int = 90) -> dict:
     return {"days": count}
 
 
+STEPS_HISTORY_DAYS = 730
+_STEPS_BACKFILLED = "steps_history_synced"
+
+
+def sync_steps_history(days: int) -> dict:
+    """Daily steps and distance in bulk (28 days per request); two years on the first run."""
+    api = auth.resume_client()
+    today = date.today()
+    span = days if db.get_config(_STEPS_BACKFILLED) else max(days, STEPS_HISTORY_DAYS)
+    rows = _safe_call(api.get_daily_steps, (today - timedelta(days=span - 1)).isoformat(), today.isoformat())
+    if rows is None:
+        return {"days": 0}  # fetch failed: try the full range again next time
+    count = 0
+    for r in rows:
+        iso, steps = r.get("calendarDate"), _as_int(r.get("totalSteps"))
+        if not iso or not steps:
+            continue
+        db._q(
+            """
+            INSERT INTO garmin_daily_stats (date, steps, distance_m) VALUES (?, ?, ?)
+            ON CONFLICT(date) DO UPDATE SET
+                steps = MAX(COALESCE(steps, 0), excluded.steps),
+                distance_m = COALESCE(excluded.distance_m, distance_m)
+            """,
+            (iso, steps, _as_float(r.get("totalDistance"))),
+        )
+        count += 1
+    db.set_config(_STEPS_BACKFILLED, "1")
+    return {"days": count}
+
+
 def sync_all(days: Optional[int] = None) -> dict:
     if days is None:
         cfg = db.get_config("sync_window_days") or "90"
         days = int(cfg)
     act = sync_activities(days=days)
     daily = sync_daily_stats(days=days)
+    steps = sync_steps_history(days=days)
     ex_backfill = _backfill_exercise_sets(days=days)
     sleep_backfill = _backfill_sleep_components(days=days)
     detail = enrich_activity_details(days=days)
     db.set_config("last_sync_at", datetime.now(timezone.utc).isoformat())
     return {
-        "activities": act, "daily": daily, "days": days,
+        "activities": act, "daily": daily, "steps": steps, "days": days,
         "ex_backfill": ex_backfill, "sleep_backfill": sleep_backfill,
         "detail": detail,
     }
@@ -542,7 +575,7 @@ def _backfill_exercise_sets(days: int = 90) -> dict:
         try:
             if date_str and date_str < since.isoformat():
                 continue
-            raw_file = db.ROOT / r["raw_path"]
+            raw_file = db.root() / r["raw_path"]
             if not raw_file.exists():
                 continue
             a = json.loads(raw_file.read_text())
@@ -570,7 +603,7 @@ def _backfill_sleep_components(days: int = 90) -> dict:
     updated = 0
     for r in rows:
         try:
-            raw_file = db.ROOT / r["raw_path"]
+            raw_file = db.root() / r["raw_path"]
             if not raw_file.exists():
                 continue
             data = json.loads(raw_file.read_text())

@@ -12,10 +12,14 @@ export default function History() {
   const history = useLoad(api.workouts);
   const activities = useLoad(() => api.activities(30));
   const [open, setOpen] = useState<number | null>(null);
+  const [all, setAll] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const w = week.data;
   const maxMin = Math.max(30, ...(w?.days.map((d) => d.minutes ?? 0) ?? []));
-  const cardio = w ? Math.max(0, w.days.reduce((a, d) => a + d.activities, 0) - (w.strength_sessions ?? 0)) : 0;
+  const cardio = w ? w.cardio_sessions ?? Math.max(0, w.days.reduce((a, d) => a + d.activities, 0) - (w.strength_sessions ?? 0)) : 0;
+  const isWalk = (a: Activity) => /walk|hik/.test(a.sport);
+  const training = activities.data?.items.filter((a) => !isWalk(a)) ?? [];
+  const walks = activities.data?.items.filter(isWalk) ?? [];
 
   const remove = async (id: number) => {
     try { await api.deleteWorkout(id); await history.reload(); void week.reload(); }
@@ -26,7 +30,7 @@ export default function History() {
     <div className="cols">
       <div className="col">
         {w && (
-          <Card title={t("Ruch w tym tygodniu")}>
+          <Card title={t("Treningi w tym tygodniu")}>
             <div className="week">
               {w.days.map((d, i) => (
                 <div key={d.date} className={d.date === todayIso() ? "today" : ""} title={`${shortDate(d.date)}: ${duration(d.minutes)}`}>
@@ -38,9 +42,10 @@ export default function History() {
             </div>
             <div className="targets">
               <div><span>{t("Siła")}</span><b>{int(w.strength_sessions)} / {w.target.strength}</b><Meter label={t("Siła")} value={w.strength_sessions} max={w.target.strength} color="var(--c-strength)" /></div>
-              <div><span>{t("Aktywności")}</span><b>{cardio} / {w.target.cardio}</b><Meter label={t("Aktywności")} value={cardio} max={w.target.cardio} color="var(--c-weight)" /></div>
+              <div><span>{t("Cardio")}</span><b>{cardio} / {w.target.cardio}</b><Meter label={t("Cardio")} value={cardio} max={w.target.cardio} color="var(--c-weight)" /></div>
             </div>
-            <p className="muted foot">{t("{total} ruchu, w tym {z2} w strefie 2. Kropka = dzień z siłą.", { total: duration(w.minutes_total), z2: duration(w.z2_minutes) })}</p>
+            <p className="muted foot">{t("{total} treningu, w tym {z2} w strefie 2. Kropka = dzień z siłą.", { total: duration(w.minutes_total), z2: duration(w.z2_minutes) })}
+              {!!w.walk_minutes && ` ${t("Spacery osobno: {x}.", { x: duration(w.walk_minutes) })}`}</p>
           </Card>
         )}
         <Card title={t("Siłownia")}>
@@ -73,7 +78,11 @@ export default function History() {
       <div className="col">
         <Card title={t("Aktywności · 30 dni")}>
           {!activities.data ? <p className="muted">{activities.error ?? t("Wczytuję…")}</p> : !activities.data.items.length ? <Empty icon="bike">{t("Brak aktywności z zegarka w tym okresie.")}</Empty> : (
-            <ul className="activities">{activities.data.items.map((a) => <ActivityRow key={a.id} a={a} />)}</ul>
+            <>
+              <ul className="activities">{training.slice(0, all ? undefined : 7).map((a) => <ActivityRow key={a.id} a={a} />)}</ul>
+              {training.length > 7 && <button type="button" className="btn quiet small" onClick={() => setAll(!all)}>{all ? t("Zwiń") : t("Pokaż wszystkie ({n})", { n: training.length })}</button>}
+              {walks.length > 0 && <p className="muted foot">{t("Spacery: {n} · {x}", { n: walks.length, x: duration(walks.reduce((s, a) => s + (a.duration_min ?? 0), 0)) })}</p>}
+            </>
           )}
         </Card>
       </div>
@@ -93,7 +102,6 @@ function ActivityRow({ a }: { a: Activity }) {
           {a.zones!.map((z) => <i key={z.zone} className={`z${z.zone}`} style={{ flexGrow: z.seconds }} title={`Z${z.zone}: ${duration(z.seconds / 60)}`} />)}
         </div>
       )}
-      {total > 0 && <small className="muted">{t("strefy 1–5 · najwięcej w Z{zone}", { zone: a.zones!.reduce((m, z) => (z.seconds > m.seconds ? z : m)).zone })}</small>}
     </li>
   );
 }

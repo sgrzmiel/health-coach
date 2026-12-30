@@ -42,7 +42,7 @@ def _times(raw_path: str | None) -> tuple[str | None, str | None]:
     if not raw_path:
         return None, None
     try:
-        dto = json.loads((db.ROOT / raw_path).read_text())["sleep"]["dailySleepDTO"]
+        dto = json.loads((db.root() / raw_path).read_text())["sleep"]["dailySleepDTO"]
         return _clock(dto.get("sleepStartTimestampLocal")), _clock(dto.get("sleepEndTimestampLocal"))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None, None

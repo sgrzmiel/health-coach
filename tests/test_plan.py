@@ -114,6 +114,39 @@ def test_session_done_on_another_day_moves_the_plan(client):
     assert len(days) == 2 and days[1] - 2 >= 2 and days[1] not in (4, 5)
 
 
+@pytest.mark.parametrize("minutes,done", [(37, False), (38, True)])
+def test_strength_needs_three_quarters_of_the_planned_time(client, minutes, done):
+    activity(MONDAY, "strength_training", minutes)
+    day = week(client)["days"][0]
+    assert (day["status"] == "done") is done
+    assert day["actual"].startswith(f"Siłownia {minutes} min")
+    assert ("za krótko, liczy się od 38 min" in day["actual"]) is not done
+    assert (MONDAY in plan.strength_days(MONDAY, MONDAY)) is done
+
+
+def test_short_session_keeps_the_day_planned(client):
+    activity(MONDAY, "strength_training", 10)
+    result = week(client)
+    assert result["days"][0]["status"] == "today" and weekdays(result, "strength") == [0, 3]
+
+
+def test_cardio_is_measured_against_the_slot(client):
+    long_day = MONDAY + timedelta(days=5)
+    planned = week(client)["days"][5]["duration_min"]
+    Clock.now = long_day
+    activity(long_day, "indoor_cycling", int(planned * 0.75) - 1)
+    day = week(client)["days"][5]
+    assert day["status"] == "today" and "za krótko" in day["actual"] and long_day not in plan.cardio_days(MONDAY)
+    activity(long_day, "indoor_cycling", 15)
+    assert week(client)["days"][5]["status"] == "done" and long_day in plan.cardio_days(MONDAY)
+
+
+def test_actual_lists_strength_then_cycling_and_walks_last(client):
+    for sport in ("walking", "running", "cycling", "strength_training"):
+        activity(MONDAY, sport, 60)
+    assert week(client)["days"][0]["actual"] == "Siłownia 60 min, Rower 60 min, Bieg 60 min, Spacer 60 min"
+
+
 def test_readiness_rest_and_easy(client, monkeypatch):
     monkeypatch.setattr(plan.readiness, "assess", lambda *_: {"verdict": "rest", "reasons": ["Sen 4 h."]})
     result = week(client)

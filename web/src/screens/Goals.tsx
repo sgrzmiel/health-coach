@@ -16,26 +16,6 @@ const unitLabel = (unit: string) => (unit === "%" ? "" : unit === "kroki" || uni
 const percent = (p: number | null) => (p == null ? "–" : `${Math.round(Math.max(0, Math.min(1, p)) * 100)}%`);
 const Pace = ({ pace }: { pace: Target["pace"] }) => <span className={`pace ${pace}`}><i>{PACE[pace].mark}</i>{PACE[pace].word}</span>;
 
-/** Active goals as small rings on "Dziś". */
-export function GoalStrip({ items }: { items: Target[] | null }) {
-  const active = (items ?? []).filter((g) => g.status === "active").sort((a, b) => Number(b.primary) - Number(a.primary));
-  if (!active.length) return null;
-  return (
-    <div>
-      <div className="section-title" style={{ marginBottom: 8 }}><h2>{t("Cele")}</h2><a className="link" href="#/cele">{t("Wszystkie")}<Icon name="chevron" size={14} /></a></div>
-      <div className="goal-strip">
-        {active.slice(0, 6).map((g) => (
-          <a key={g.id} href="#/cele" className={`card tap g-${g.kind}`}>
-            <ProgressRing value={g.progress} color="var(--c)" size={56} label={g.title}>{percent(g.progress)}</ProgressRing>
-            <b>{g.title}</b>
-            <small>{value(g.current_value, g.unit)} → {value(g.target_value, g.unit)} {unitLabel(g.unit)}</small>
-          </a>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 export default function Goals() {
   const targets = useLoad(api.targets);
   const [status, setStatus] = useState<TargetStatus>("active");
@@ -48,7 +28,7 @@ export default function Goals() {
   return (
     <div className="page">
       <header className="top">
-        <div><p className="kicker">{t("Dokąd idziesz")}</p><h1>{t("Cele")}</h1></div>
+        <h1>{t("Cele")}</h1>
         <button type="button" className="btn primary small" onClick={() => setEdit("new")}><Icon name="plus" size={15} />{t("Nowy cel")}</button>
       </header>
       <div className="seg-row">

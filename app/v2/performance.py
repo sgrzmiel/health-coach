@@ -16,7 +16,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
 from .. import db
-from . import core, energy, readiness, sleep
+from . import core, energy, plan, readiness, sleep
 from .i18n import dec, short_date, t, tr
 
 router = APIRouter()
@@ -124,7 +124,7 @@ class _Data:
             path = (self.daily.get(iso) or {}).get("raw_path")
             if path:
                 try:
-                    data = json.loads((db.ROOT / path).read_text())
+                    data = json.loads((db.root() / path).read_text())
                 except (OSError, ValueError):
                     pass
             self._raw[iso] = data if isinstance(data, dict) else {}
@@ -566,9 +566,9 @@ def weekly(end: Optional[str] = None) -> dict:
     tracked = any(i in data.daily or i in data.acts or i in data.gym for i in isos)
     strength = z2 = None
     if tracked:
-        strength = sum(i in data.gym or any(a["sport"] == readiness.STRENGTH_SPORT
-                                            for a in data.acts.get(i, [])) for i in isos)
+        strength = len(plan.strength_days(start, last))  # too short sessions do not count
         z2 = round(sum(z.get("minutes") or 0 for i in isos for a in data.acts.get(i, [])
+                       if a["sport"] not in readiness.WALK_SPORTS
                        for z in _zone_list(a) if z["zone"] == 2))
     change = _weight_change(last)
 

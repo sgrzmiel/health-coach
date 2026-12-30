@@ -24,30 +24,37 @@ export const hoursText = (h: number | null | undefined) => {
 export function Dials({ p }: { p: Performance | null }) {
   const rec = p?.recovery, strain = p?.strain, sleep = p?.sleep;
   const band = strain?.target_low != null && strain.target_high != null ? [strain.target_low, strain.target_high] as [number, number] : null;
+  // a score without data is left out instead of drawn as an empty ring
   return (
     <div className="dials">
-      <a className="tap" href="#/sen">
-        <Dial label={t("Sen, procent potrzeby")} value={sleep?.performance_pct ?? null} max={100} color="var(--c-sleep)" size={102}>
-          <b>{int(sleep?.performance_pct)}{sleep?.performance_pct != null && <i>%</i>}</b>
-        </Dial>
-        <span>{t("Sen")}<Icon name="chevron" size={11} /></span>
-        <small>{sleep?.slept_h == null ? t("brak danych") : hoursText(sleep.slept_h)}</small>
-      </a>
-      <a className="tap main" href="#/forma/regeneracja">
-        <Dial label={t("Regeneracja")} value={rec?.score ?? null} max={100} color={bandColor(rec?.band ?? null)} size={136} stroke={10}>
-          <b>{int(rec?.score)}</b>
-          {rec?.band && <em style={{ color: BAND[rec.band].color }}><Icon name={BAND[rec.band].icon} size={11} />{BAND[rec.band].word}</em>}
-        </Dial>
-        <span>{t("Regeneracja")}<Icon name="chevron" size={11} /></span>
-        <small>{rec?.score == null ? t("brak danych") : t("na 100")}</small>
-      </a>
-      <a className="tap" href="#/forma/obciazenie">
-        <Dial label={t("Obciążenie")} value={strain?.score ?? null} max={STRAIN_MAX} color="var(--c-ready)" size={102} band={band}>
-          <b>{strain?.score == null ? "–" : dec(strain.score)}</b>
-        </Dial>
-        <span>{t("Obciążenie")}<Icon name="chevron" size={11} /></span>
-        <small>{band ? t("cel {x}", { x: `${num(band[0])}–${num(band[1])}` }) : t("bez celu")}</small>
-      </a>
+      {sleep?.performance_pct != null && (
+        <a className="tap" href="#/sen">
+          <Dial label={t("Sen, procent potrzeby")} value={sleep.performance_pct} max={100} color="var(--c-sleep)" size={92}>
+            <b>{int(sleep.performance_pct)}<i>%</i></b>
+          </Dial>
+          <span>{t("Sen")}<Icon name="chevron" size={11} /></span>
+          <small>{sleep.slept_h == null ? "" : hoursText(sleep.slept_h)}</small>
+        </a>
+      )}
+      {rec?.score != null && (
+        <a className="tap main" href="#/forma/regeneracja">
+          <Dial label={t("Regeneracja")} value={rec.score} max={100} color={bandColor(rec.band ?? null)} size={126} stroke={10}>
+            <b>{int(rec.score)}</b>
+            {rec.band && <em style={{ color: BAND[rec.band].color }}><Icon name={BAND[rec.band].icon} size={11} />{BAND[rec.band].word}</em>}
+          </Dial>
+          <span>{t("Regeneracja")}<Icon name="chevron" size={11} /></span>
+          <small>{rec.parts.some((x) => x.score == null) ? t("ocena niepełna") : t("na 100")}</small>
+        </a>
+      )}
+      {strain?.score != null && (
+        <a className="tap" href="#/forma/obciazenie">
+          <Dial label={t("Obciążenie")} value={strain.score} max={STRAIN_MAX} color="var(--c-ready)" size={92} band={band}>
+            <b>{dec(strain.score)}</b>
+          </Dial>
+          <span>{t("Obciążenie")}<Icon name="chevron" size={11} /></span>
+          <small>{band ? t("cel {x}", { x: `${num(band[0])}–${num(band[1])}` }) : t("bez celu")}</small>
+        </a>
+      )}
     </div>
   );
 }
@@ -108,7 +115,8 @@ export function Journal() {
   const open = bools.filter((x) => value(x) == null);
 
   return (
-    <Card title={t("Dziennik")} action={<Segmented label={t("Dzień dziennika")} className="mini" value={when} onChange={setWhen} options={[{ value: "yesterday", label: t("Wczoraj") }, { value: "today", label: t("Dziś") }]} />}>
+    <div>
+      <Segmented label={t("Dzień dziennika")} className="journal-when" value={when} onChange={setWhen} options={[{ value: "yesterday", label: t("Wczoraj") }, { value: "today", label: t("Dziś") }]} />
       {!data ? (journal.error ? <Empty icon="list">{journal.error}</Empty> : <p className="muted">{t("Wczytuję…")}</p>) : (
         <>
           <div className="chips">
@@ -138,7 +146,7 @@ export function Journal() {
           {error && <p className="note" role="alert">{error}</p>}
         </>
       )}
-    </Card>
+    </div>
   );
 }
 

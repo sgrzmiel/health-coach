@@ -140,22 +140,25 @@ struct TodayHeroCard: View {
 // MARK: Plan, energy, food, steps
 
 /// What the weekly plan says for today; the session itself is one tap away.
-/// Everything recorded today, not only what was planned.
+/// Everything recorded today, not only what was planned: training first, walks in one line.
 struct TodayDoneCard: View {
     let activities: [Activity]
 
     var body: some View {
-        let minutes = activities.compactMap(\.duration_min).reduce(0, +)
+        let training = activities.filter { !$0.trainingIsWalk }
+            .sorted { ($0.trainingRank, $0.start_time ?? "") < ($1.trainingRank, $1.start_time ?? "") }
+        let walks = activities.filter(\.trainingIsWalk)
+        let minutes = training.compactMap(\.duration_min).reduce(0, +)
         SectionLink(.training, onSwitch: { UserDefaults.standard.set("history", forKey: "trainingSection") }) {
             Card {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Text(tr("Zrobione dziś", "Done today")).font(.headline)
                         Spacer()
-                        Text("\(Int(minutes.rounded())) min").font(.subheadline).foregroundStyle(.secondary)
+                        if minutes > 0 { Text("\(Int(minutes.rounded())) min").font(.subheadline).foregroundStyle(.secondary) }
                         TodayChevron()
                     }
-                    ForEach(activities) { a in
+                    ForEach(training) { a in
                         HStack(spacing: 10) {
                             Image(systemName: symbol(a.sport)).frame(width: 24).foregroundStyle(.green)
                             VStack(alignment: .leading, spacing: 1) {
@@ -164,6 +167,14 @@ struct TodayDoneCard: View {
                             }
                             Spacer(minLength: 0)
                         }
+                    }
+                    if !walks.isEmpty {
+                        HStack(spacing: 10) {
+                            Image(systemName: "figure.walk").frame(width: 24)
+                            Text(trainingWalkSummary(walks))
+                            Spacer(minLength: 0)
+                        }
+                        .font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }

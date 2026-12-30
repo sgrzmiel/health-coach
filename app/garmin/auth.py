@@ -7,11 +7,12 @@ garminconnect 0.3.x API:
 
 from __future__ import annotations
 
-import os
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
+
+from .. import profiles
 
 GARTH_TOKEN_DIR = Path.home() / ".garminconnect"
 
@@ -26,18 +27,22 @@ class LoginState:
     needs_mfa: bool = False
 
 
-_state: Optional[LoginState] = None
+_states: dict[Optional[str], LoginState] = {}  # login in progress, per profile
 _lock = threading.Lock()
 
 
+def token_dir() -> Path:
+    return profiles.owned(GARTH_TOKEN_DIR, "garmin")
+
+
 def tokens_exist() -> bool:
-    token_file = GARTH_TOKEN_DIR / "garmin_tokens.json"
+    token_file = token_dir() / "garmin_tokens.json"
     return token_file.exists() and token_file.stat().st_size > 0
 
 
 def is_logged_in() -> bool:
     import json
-    token_file = GARTH_TOKEN_DIR / "garmin_tokens.json"
+    token_file = token_dir() / "garmin_tokens.json"
     if not token_file.exists():
         return False
     try:
@@ -47,7 +52,8 @@ def is_logged_in() -> bool:
         return False
 
 
-def _do_login(email: str, password: str, st: LoginState) -> None:
+# Runs in its own thread, where the profile contextvar is not set: the folder is passed in.
+def _do_login(email: str, password: str, st: LoginState, folder: Path) -> None:
     try:
         from garminconnect import Garmin
 
@@ -60,8 +66,8 @@ def _do_login(email: str, password: str, st: LoginState) -> None:
             return st.mfa_code
 
         api = Garmin(email=email, password=password, prompt_mfa=prompt_mfa)
-        GARTH_TOKEN_DIR.mkdir(parents=True, exist_ok=True)
-        api.login(tokenstore=str(GARTH_TOKEN_DIR))
+        folder.mkdir(parents=True, exist_ok=True)
+        api.login(tokenstore=str(folder))
         st.status = "success"
     except Exception as exc:
         st.status = "error"
@@ -69,22 +75,23 @@ def _do_login(email: str, password: str, st: LoginState) -> None:
 
 
 def start_login(email: str, password: str) -> dict:
-    global _state
+    pid = profiles.current()
     with _lock:
-        if _state and _state.thread.is_alive():
-            return {"status": _state.status, "needs_mfa": _state.needs_mfa, "error": _state.error}
+        running = _states.get(pid)
+        if running and running.thread.is_alive():
+            return {"status": running.status, "needs_mfa": running.needs_mfa, "error": running.error}
         st = LoginState(thread=None)  # type: ignore[arg-type]
-        t = threading.Thread(target=_do_login, args=(email, password, st), daemon=True)
+        t = threading.Thread(target=_do_login, args=(email, password, st, token_dir()), daemon=True)
         st.thread = t
-        _state = st
+        _states[pid] = st
         t.start()
-        t.join(timeout=5.0)
-        return {"status": st.status, "needs_mfa": st.needs_mfa, "error": st.error}
+    t.join(timeout=5.0)
+    return {"status": st.status, "needs_mfa": st.needs_mfa, "error": st.error}
 
 
 def submit_mfa(code: str) -> dict:
     with _lock:
-        st = _state
+        st = _states.get(profiles.current())
     if not st:
         return {"status": "error", "error": "no login in progress"}
     if st.status not in {"mfa_pending", "in_progress"}:
@@ -97,7 +104,7 @@ def submit_mfa(code: str) -> dict:
 
 def login_status() -> dict:
     with _lock:
-        st = _state
+        st = _states.get(profiles.current())
     if not st:
         return {"status": "idle", "logged_in": is_logged_in()}
     return {
@@ -112,11 +119,11 @@ def resume_client():
     """Return a logged-in Garmin client using saved tokens."""
     from garminconnect import Garmin
     api = Garmin()
-    api.client.load(str(GARTH_TOKEN_DIR))
+    api.client.load(str(token_dir()))
     return api
 
 
 def env_credentials() -> tuple[Optional[str], Optional[str]]:
-    email = (os.environ.get("GARMIN_EMAIL") or "").strip() or None
-    password = (os.environ.get("GARMIN_PASSWORD") or "").strip() or None
+    email = profiles.key("GARMIN_EMAIL") or None
+    password = profiles.key("GARMIN_PASSWORD") or None
     return email, password

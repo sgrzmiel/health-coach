@@ -8,11 +8,6 @@ struct RootView: View {
             .id(session.language) // strings are read at render time: rebuild on change
             .environment(\.locale, session.language.locale)
             .task { await session.start() }
-            .sheet(isPresented: $session.showAccess) {
-                if let url = session.serverURL {
-                    AccessSheet(server: url)
-                }
-            }
     }
 
     @ViewBuilder private var content: some View {

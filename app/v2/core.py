@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
 from datetime import date, datetime, timedelta
@@ -128,8 +129,18 @@ def _burn_days(until: date) -> list[en.BurnDay]:
         (since.isoformat(), until.isoformat()),
     )
     today = _today()
-    days = (en.load_burn_day(en.parse_date(r["date"]), db.ROOT / r["raw_path"], today) for r in rows)
+    days = (en.load_burn_day(en.parse_date(r["date"]), db.root() / r["raw_path"], today) for r in rows)
     return [d for d in days if d]
+
+
+def _burn_as_of(day: date) -> Optional[str]:
+    """Local HH:MM of the last watch data behind the day's burn-so-far."""
+    row = db._qone("SELECT raw_path FROM garmin_daily_stats WHERE date = ?", (day.isoformat(),))
+    try:
+        summary = json.loads((db.root() / row["raw_path"]).read_text())["summary"]
+        return str(summary["wellnessEndTimeLocal"])[11:16] or None
+    except (TypeError, KeyError, ValueError, OSError):
+        return None
 
 
 def _connected(check) -> bool:
@@ -285,7 +296,9 @@ def get_today(date: Optional[str] = None) -> dict:  # noqa: A002 - name fixed by
     eta = en.eta_date(day, trend_kg, goal_kg, live_rate) if trend_kg is not None else None
 
     eaten = _intake(day, day).get(day)
-    pred = en.predict_burn(day, _burn_days(day))
+    burn_days = _burn_days(day)
+    pred = en.predict_burn(day, burn_days)
+    partial = next((d for d in burn_days if d.day == day and not d.full), None)
     override = db._qone("SELECT kcal FROM burn_overrides WHERE date = ?", (day.isoformat(),))
     override_kcal = override["kcal"] if override else None
 
@@ -348,6 +361,8 @@ def get_today(date: Optional[str] = None) -> dict:  # noqa: A002 - name fixed by
             "burn_high": _r(high),
             "burn_so_far_kcal": _r(pred.so_far) if pred else None,
             "burn_override_kcal": _r(override_kcal),
+            "burn_resting_kcal": _r(en.resting_forecast(partial)) if partial else None,
+            "burn_as_of": _burn_as_of(day) if pred and pred.so_far is not None else None,
             "budget_kcal": _r(budget),
             "remaining_kcal": _r(remaining),
             "protein_target_g": target,
@@ -372,6 +387,31 @@ def get_today(date: Optional[str] = None) -> dict:  # noqa: A002 - name fixed by
         ),
         "freshness": freshness,
     }
+
+
+REFRESH_AFTER = timedelta(minutes=15)
+
+
+@router.post("/today/refresh")
+def post_today_refresh() -> dict:
+    """Re-read only today's watch data, so burn and steps are current when the app is opened."""
+    today = _today()
+    row = db._qone("SELECT raw_path FROM garmin_daily_stats WHERE date = ?", (today.isoformat(),))
+    try:
+        fetched = datetime.fromtimestamp((db.root() / row["raw_path"]).stat().st_mtime)
+        if datetime.now() - fetched < REFRESH_AFTER:
+            return {"refreshed": False}
+    except (TypeError, OSError):
+        pass  # nothing stored for today yet
+    if not _connected(_SOURCES["garmin"][1]) or not _sync_lock.acquire(blocking=False):
+        return {"refreshed": False}
+    try:
+        return {"refreshed": garmin_sync._persist_daily(today, garmin_auth.resume_client())}
+    except Exception as exc:  # the stored values stay; the scheduled sync will retry
+        log.warning("today refresh failed: %s", type(exc).__name__)
+        return {"refreshed": False}
+    finally:
+        _sync_lock.release()
 
 
 @router.put("/today/burn")

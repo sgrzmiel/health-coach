@@ -44,27 +44,6 @@ const BedWake = ({ night }: { night: Night }) => (
 );
 
 /** Summary on "Dziś"; opens the full sleep view. */
-export function SleepCard({ data, error }: { data: SleepData | null; error: string | null }) {
-  if (!data) return error ? <Card title={t("Sen")}><Empty icon="moon">{error}</Empty></Card> : null;
-  const n = data.last;
-  if (!n) return <Card title={t("Sen")}><Empty icon="moon">{t("Brak danych o śnie z zegarka.")}</Empty></Card>;
-  return (
-    <a className="card sleep-card tap" href="#/sen">
-      <span className="card-head">
-        <h2><span className="badge-icon" style={{ "--c": "var(--c-sleep)" } as React.CSSProperties}><Icon name="moon" size={16} /></span>{t("Sen")}</h2>
-        <span className="muted tiny">{t("noc na {date}", { date: shortDate(n.date) })}<Icon name="chevron" size={12} /></span>
-      </span>
-      <span className="sleep-top">
-        <Hours hours={n.hours} />
-        <span className="sleep-score"><b>{n.score ?? "–"}</b><small>{t("wynik snu")}</small></span>
-      </span>
-      <StageBar night={n} />
-      <span className="legend">{STAGES.map((s) => <span key={s.key}><i className={`dot s-${s.css}`} />{s.name}</span>)}</span>
-      <BedWake night={n} />
-    </a>
-  );
-}
-
 export default function Sleep() {
   const [days, setDays] = useState(14);
   const sleep = useLoad(() => api.sleep(days), [days]);

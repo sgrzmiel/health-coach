@@ -17,7 +17,7 @@ from fastapi import APIRouter, Body, HTTPException
 from .. import db
 from . import GOAL_DEFAULTS, core, i18n
 from . import energy as en
-from . import readiness, training
+from . import plan, readiness, training
 from .i18n import dec, t, tr
 
 router = APIRouter()
@@ -151,10 +151,7 @@ def _weekly(values_by_day: dict[date, float], problem: str = "") -> Series:
 
 def _strength() -> Series:
     since = _today() - timedelta(weeks=WEEKS_SHOWN + 1)
-    days = {_day_of(a["d"]) for a in _activities(since) if a["sport"] == readiness.STRENGTH_SPORT}
-    days |= {_day_of(r["date"]) for r in db._qa(
-        "SELECT date FROM gym_sessions WHERE date BETWEEN ? AND ?", (since.isoformat(), _today().isoformat()))}
-    return _weekly({d: 1 for d in days})  # a Garmin activity plus a manual log is one session
+    return _weekly({d: 1 for d in plan.strength_days(since, _today())})  # too short sessions do not count
 
 
 def _z2() -> Series:
@@ -162,6 +159,8 @@ def _z2() -> Series:
     minutes: dict[date, float] = {}
     recent = with_zones = 0
     for a in _activities(since):
+        if a["sport"] in readiness.WALK_SPORTS:  # walks are movement, not zone 2 training
+            continue
         day = _day_of(a["d"])
         zones = training._zones(a) or []
         if (_today() - day).days <= 7 * WEEKS_AVERAGED and a["sport"] != readiness.STRENGTH_SPORT:
@@ -414,6 +413,7 @@ def _title_in(metric: str, title: str) -> str:
 
 
 def _note_out(note: str) -> str:
+    note = note.replace(_OLD_Z2_NOTE, Z2_NOTE)
     for pl, en in i18n.TABLES["target_text"].items():
         if i18n.is_en():
             note = note.replace(pl, en)
@@ -482,9 +482,12 @@ def _insert(kind: str, title: str, metric: str, unit: str, start: Optional[float
     ).lastrowid
 
 
+Z2_NOTE = "Liczy się rower i inne cardio; spacery nie."
+_OLD_Z2_NOTE = "Spacery w strefie 2 też się liczą."  # seeded before walks stopped counting
+
 _SEEDS = (
     ("strength", "Siłownia 2 razy w tygodniu", "strength_per_week", 2, ""),
-    ("cardio", "150 minut w strefie 2 tygodniowo", "z2_min_per_week", 150, "Spacery w strefie 2 też się liczą."),
+    ("cardio", "150 minut w strefie 2 tygodniowo", "z2_min_per_week", 150, Z2_NOTE),
     ("cardio", "Półmaraton (długoterminowo)", "longest_run_km", 21.1, "Bez terminu. Dystans budować stopniowo."),
 )
 

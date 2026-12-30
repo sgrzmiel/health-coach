@@ -71,7 +71,8 @@ def test_weekly_metrics_from_activities_and_gym_log(client):
         db._q("INSERT INTO gym_sessions (date, created_at) VALUES (?, '')", (monday.isoformat(),))  # same day
         db._q("INSERT INTO gym_sessions (date, created_at) VALUES (?, '')",
               ((monday + timedelta(days=3)).isoformat(),))
-        activity((monday + timedelta(days=1)).isoformat(), "walking", z2_min=60)
+        activity((monday + timedelta(days=1)).isoformat(), "cycling", z2_min=60)
+        activity((monday + timedelta(days=2)).isoformat(), "walking", z2_min=200)  # walks do not count
     activity(ago(0), "walking", z2_min=10)
     got = items(client)
     assert got["strength_per_week"]["current_value"] == 2

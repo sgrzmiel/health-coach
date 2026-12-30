@@ -1,9 +1,11 @@
 import { t } from "../i18n";
 import { useEffect, useState } from "react";
-import { api, type MemoryItem, type Mode, type Provider } from "../api";
+import { api, type AuthStatus, type MemoryItem, type Mode, type Provider } from "../api";
 import { ago, parseNum } from "../format";
+import { clearProfileState } from "../session";
 import { MODE_NAME, SOURCE_NAME, SyncButton } from "../shared";
-import { Card, ConfirmButton, errorText, Field, Icon, Loading, Segmented, Sheet, useLoad, LangSwitch } from "../ui";
+import Connections from "./Connections";
+import { Card, ConfirmButton, errorText, Fold, Field, Icon, Loading, Segmented, Sheet, useLoad, LangSwitch } from "../ui";
 
 const CATEGORY: Record<string, string> = { profile: t("Profil"), goal: t("Cele"), health: t("Zdrowie"), preference: t("Preferencje"), equipment: t("Sprzęt"), decision: t("Decyzje"), event: t("Wydarzenia") };
 const MODE_HINT: Record<Mode, string> = {
@@ -15,7 +17,7 @@ const NUMBERS = [
   ["protein_target_g", t("Białko (g/dzień)"), 40, 300], ["height_cm", t("Wzrost (cm)"), 120, 230], ["birth_year", t("Rok urodzenia"), 1920, 2015],
 ] as const;
 
-export default function Settings({ onLogout, passwordMode }: { onLogout: () => void; passwordMode: boolean }) {
+export default function Settings({ auth, onLogout }: { auth: AuthStatus; onLogout: () => void }) {
   const goals = useLoad(api.goals);
   const settings = useLoad(api.settings);
   const memory = useLoad(api.memory);
@@ -60,6 +62,10 @@ export default function Settings({ onLogout, passwordMode }: { onLogout: () => v
       {error && <p className="note" role="alert">{error}</p>}
       <div className="cols">
         <div className="col">
+          <Card title={t("Profil##account")}>
+            <p>{auth.email ?? (auth.mode === "open" ? t("Bez logowania") : t("Zalogowano hasłem"))}</p>
+            {auth.mode !== "open" && <button className="btn block" onClick={() => act(async () => { await api.logout(); clearProfileState(); onLogout(); })}>{t("Wyloguj")}</button>}
+          </Card>
           <Card title={t("Tryb")}>
             {mode ? (
               <>
@@ -101,13 +107,14 @@ export default function Settings({ onLogout, passwordMode }: { onLogout: () => v
           </Card>
         </div>
         <div className="col">
-          <Card title={t("Model coacha")}>
+          <Connections onChange={() => { void settings.reload(); void today.reload(); }} />
+          <Fold title={t("Model coacha")}>
             {llm ? (
               <div className="form">
                 <Segmented<Provider> label={t("Dostawca")} value={llm.provider} onChange={(provider) => act(async () => { await api.saveSettings({ provider }); await settings.reload(); })}
                   options={[{ value: "auto", label: "Auto" }, ...(["anthropic", "deepseek", "ollama"] as const).map((p) => ({ value: p, label: { anthropic: "Claude", deepseek: "DeepSeek", ollama: t("Lokalny") }[p], disabled: !llm.available[p] }))]} />
                 {llm.provider === "deepseek" && <p className="note">{t("DeepSeek to zewnętrzny dostawca: Twoje dane zdrowotne trafią na jego serwery.")}</p>}
-                {!llm.available.deepseek && <p className="muted tiny">{t("DeepSeek: brak klucza na serwerze.")}</p>}
+                {!llm.available.deepseek && <p className="muted tiny">{t("DeepSeek: brak klucza. Dodaj go w „Klucze i połączenia”.")}</p>}
                 {(["anthropic_model", "deepseek_model", "ollama_model"] as const).map((k) => (
                   <Field key={k + llm[k]} label={{ anthropic_model: t("Model Claude"), deepseek_model: t("Model DeepSeek"), ollama_model: t("Model lokalny (Ollama)") }[k]}>
                     <input defaultValue={llm[k]} autoCapitalize="off" spellCheck={false}
@@ -116,8 +123,8 @@ export default function Settings({ onLogout, passwordMode }: { onLogout: () => v
                 ))}
               </div>
             ) : <Loading error={settings.error} retry={settings.reload} />}
-          </Card>
-          <Card title={t("Co coach pamięta")} action={<button className="btn small" onClick={() => setItem("new")}><Icon name="plus" size={16} />{t("Dodaj")}</button>}>
+          </Fold>
+          <Fold title={t("Co coach pamięta")} meta={memory.data?.items.length}>
             {!memory.data ? <p className="muted">{memory.error ?? t("Wczytuję…")}</p> : !memory.data.items.length ? <p className="muted">{t("Pusto. Dodaj fakty, które coach ma zawsze brać pod uwagę.")}</p> : (
               <ul className="list">
                 {memory.data.items.map((m) => (
@@ -125,8 +132,8 @@ export default function Settings({ onLogout, passwordMode }: { onLogout: () => v
                 ))}
               </ul>
             )}
-          </Card>
-          {passwordMode && <button className="btn quiet block" onClick={() => act(async () => { await api.logout(); localStorage.removeItem("hc.chatDraft"); onLogout(); })}>{t("Wyloguj")}</button>}
+            <button type="button" className="btn block" style={{ marginTop: 8 }} onClick={() => setItem("new")}><Icon name="plus" size={16} />{t("Dodaj")}</button>
+          </Fold>
         </div>
       </div>
       {item && <MemorySheet item={item === "new" ? null : item} onClose={() => setItem(null)} onSaved={memory.reload} />}

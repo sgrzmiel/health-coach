@@ -3,7 +3,7 @@ import { useState } from "react";
 import { api, type LabDocument, type LabItem, type Labs as LabsData } from "../../api";
 import { TimeChart } from "../../charts";
 import { num, parseDate, shortDate } from "../../format";
-import { Card, Empty, Icon, Loading, Sheet, useLoad } from "../../ui";
+import { Card, Empty, Fold, Icon, Loading, Sheet, useLoad } from "../../ui";
 
 export const LAB_ADVICE = t("Poza zakresem laboratorium: omów z lekarzem.");
 // Lab history spans years, so the year matters.
@@ -59,20 +59,20 @@ function LabsView({ d }: { d: LabsData }) {
         </Card>
         <Documents />
         {!!d.reports.length && (
-          <Card title={t("Badania")}>
+          <Fold title={t("Badania")} meta={d.reports.length}>
             <ul className="list">
               {[...d.reports].sort((a, b) => b.date.localeCompare(a.date)).map((r) => (
                 <li key={`${r.date}${r.title}${r.lab}`} className="kv"><span><b className="clamp2">{r.title || t("Badanie")}</b><small>{[labDate(r.date), r.lab].filter(Boolean).join(" · ")}</small></span><b>{plural(r.count, "{n} wyn.|{n} wyn.|{n} wyn.")}</b></li>
               ))}
             </ul>
-          </Card>
+          </Fold>
         )}
       </div>
-      <div className="col">
+      <div className="col folds">
         {d.groups.map((g) => (
-          <Card key={g.group} title={g.group} action={<span className="muted tiny">{g.items.length}</span>}>
+          <Fold key={g.group} title={g.group} meta={g.items.length}>
             <ul className="list">{[...g.items].sort((a, b) => Number(isOut(b)) - Number(isOut(a))).map((x) => <Row key={x.code} x={x} onOpen={() => setOpen(x)} />)}</ul>
-          </Card>
+          </Fold>
         ))}
       </div>
       {open && <Marker x={open} onClose={() => setOpen(null)} />}
@@ -112,7 +112,7 @@ function Documents() {
   const [open, setOpen] = useState<LabDocument | null>(null);
   if (!docs.data?.items.length) return null;
   return (
-    <Card title={t("Badania obrazowe i opisowe")} action={<span className="muted tiny">{docs.data.items.length}</span>}>
+    <Fold title={t("Badania obrazowe i opisowe")} meta={docs.data.items.length}>
       <ul className="list">
         {docs.data.items.map((x) => (
           <li key={x.id}>
@@ -132,6 +132,6 @@ function Documents() {
           <p className="muted tiny">{t("Tekst przepisany z PDF; w razie wątpliwości sprawdź oryginał.")}</p>
         </Sheet>
       )}
-    </Card>
+    </Fold>
   );
 }

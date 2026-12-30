@@ -276,7 +276,7 @@ def _validate(days: list[ProgramDay], items: dict) -> None:
 
 
 def _write(data: dict) -> None:
-    path = training.PROGRAM_PATH
+    path = training.program_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")

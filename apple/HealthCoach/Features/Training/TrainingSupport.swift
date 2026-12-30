@@ -141,6 +141,28 @@ enum TrainingLabels {
     }
 }
 
+// MARK: Activity priority
+
+extension Activity {
+    var trainingIsWalk: Bool { sport.contains("walk") || sport.contains("hik") }
+
+    /// Strength, cycling, other cardio, walks.
+    var trainingRank: Int {
+        if sport.contains("strength") { return 0 }
+        if trainingIsWalk { return 3 }
+        return ["cycling", "biking", "bike", "ride"].contains(where: sport.contains) ? 1 : 2
+    }
+}
+
+/// All walks as one line: "2 walks · 1 h 10 min · 5.1 km".
+func trainingWalkSummary(_ walks: [Activity]) -> String {
+    var parts = [plural(walks.count, pl: ("{n} spacer", "{n} spacery", "{n} spacerów"), en: ("{n} walk", "{n} walks")),
+                 Fmt.duration(minutes: walks.compactMap(\.duration_min).reduce(0, +))]
+    let km = walks.compactMap(\.distance_km).reduce(0, +)
+    if km > 0 { parts.append("\(Fmt.dec(km)) km") }
+    return parts.joined(separator: " · ")
+}
+
 // MARK: Layout helpers
 
 /// Wraps its children onto as many lines as needed.

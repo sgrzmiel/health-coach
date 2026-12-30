@@ -32,6 +32,8 @@ env/
 .vscode/
 *.swp
 docs/private/
+profiles/
+.oauth_confirmed
 web/node_modules/
 web/dist/
 web/*.tsbuildinfo

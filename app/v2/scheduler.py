@@ -7,7 +7,7 @@ import logging
 import os
 from datetime import datetime, timedelta, timezone
 
-from .. import db
+from .. import db, profiles
 
 INTERVAL = timedelta(hours=6)
 CHECK_SECONDS = 300  # wall-clock check, so a Mac that slept catches up within minutes
@@ -38,10 +38,20 @@ def run_if_due(sync) -> bool:
     return True
 
 
+def run_all(sync) -> None:
+    """Each profile has its own data, keys and schedule."""
+    for pid in profiles.active_ids():
+        try:
+            with profiles.use(pid):
+                run_if_due(sync)
+        except Exception as exc:
+            log.warning("auto sync error: %s", type(exc).__name__)
+
+
 async def loop(sync) -> None:
     while True:
         try:
-            await asyncio.to_thread(run_if_due, sync)
+            await asyncio.to_thread(run_all, sync)
         except Exception as exc:
             log.warning("auto sync error: %s", type(exc).__name__)
         await asyncio.sleep(CHECK_SECONDS)

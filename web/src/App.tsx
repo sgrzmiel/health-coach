@@ -1,11 +1,13 @@
 import { t } from "./i18n";
 import { useCallback, useEffect, useState } from "react";
-import { api, setUnauthorizedHandler } from "./api";
+import { api, setUnauthorizedHandler, type AuthStatus } from "./api";
+import { enterProfile } from "./session";
 import GarminNotice from "./GarminNotice";
 import Coach from "./screens/Coach";
 import Goals from "./screens/Goals";
 import Health from "./screens/health";
 import Login from "./screens/Login";
+import Movement from "./screens/Movement";
 import Form from "./screens/perf/Form";
 import Report from "./screens/perf/Report";
 import Settings from "./screens/Settings";
@@ -22,7 +24,7 @@ const TABS: { path: string; label: string; icon: IconName }[] = [
   { path: "coach", label: "Coach", icon: "coach" },
 ];
 // Screens reached from "Dziś" keep that tab highlighted.
-const SUB = ["ustawienia", "sen", "forma", "raport"];
+const SUB = ["ustawienia", "sen", "forma", "raport", "ruch"];
 const readRoute = () => {
   let [page = "", sub = ""] = location.hash.replace("#/", "").split("/");
   if (page === "trend") [page, sub] = ["zdrowie", "trendy"];
@@ -30,16 +32,19 @@ const readRoute = () => {
 };
 
 export default function App() {
-  const [auth, setAuth] = useState<{ authenticated: boolean; mode: string } | null>(null);
+  const [auth, setAuth] = useState<AuthStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [route, setRoute] = useState(readRoute);
 
   const check = useCallback(() => {
     setError(null);
-    api.authStatus().then(setAuth, (e: Error) => setError(e.message));
+    api.authStatus().then((status) => {
+      if (status.authenticated) enterProfile(status.email);
+      setAuth(status);
+    }, (e: Error) => setError(e.message));
   }, []);
   useEffect(() => {
-    setUnauthorizedHandler(() => setAuth({ authenticated: false, mode: "password" }));
+    setUnauthorizedHandler(() => setAuth((a) => a && { ...a, authenticated: false }));
     check();
     let page = readRoute().page;
     const onHash = () => {
@@ -54,7 +59,7 @@ export default function App() {
   }, [check]);
 
   if (!auth) return <main><Loading error={error} retry={check} /></main>;
-  if (!auth.authenticated) return <Login onDone={check} />;
+  if (!auth.authenticated) return <Login auth={auth} onDone={check} />;
 
   const { page, sub } = route;
   const active = SUB.includes(page) ? "dzis" : page;
@@ -67,9 +72,10 @@ export default function App() {
         {page === "trening" && <Training sub={sub} />}
         {page === "cele" && <Goals />}
         {page === "sen" && <Sleep />}
+        {page === "ruch" && <Movement />}
         {page === "forma" && <Form tab={sub === "obciazenie" ? "obciazenie" : "regeneracja"} />}
         {page === "raport" && <Report />}
-        {page === "ustawienia" && <Settings passwordMode={auth.mode === "password"} onLogout={check} />}
+        {page === "ustawienia" && <Settings auth={auth} onLogout={check} />}
       </main>
       <GarminNotice />
       <nav className="tabbar" aria-label={t("Główna")}>

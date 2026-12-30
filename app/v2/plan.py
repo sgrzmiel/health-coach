@@ -16,7 +16,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from .. import db
+from .. import db, profiles
 from . import i18n, readiness
 from .i18n import tr
 
@@ -35,7 +35,8 @@ SESSION_MIN, DELOAD_SESSION_MIN, WEEKLY_CAP = 30, 25, 300
 DELOAD_EVERY, DELOAD_FACTOR = 4, 0.65
 RETURN_AFTER_DAYS = 14
 COUNTED_MIN = 15            # shorter cardio does not count as a session
-WALK_SPORTS = ("walking", "hiking", "casual_walking", "speed_walking")
+STRENGTH_MIN, DELOAD_STRENGTH_MIN, TRAVEL_MIN = 50, 40, 30
+WALK_SPORTS = readiness.WALK_SPORTS
 TRAINING = ("strength", "cardio")
 
 
@@ -52,7 +53,7 @@ def load_settings() -> dict:
 def program_days() -> list[dict]:
     """[{id, name}] from the training program. The old flat shape has one unnamed day."""
     try:
-        program = json.loads(PROGRAM_PATH.read_text(encoding="utf-8"))
+        program = json.loads(profiles.owned(PROGRAM_PATH, "data", "training_program.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         program = {}
     days = program.get("days") if isinstance(program, dict) else None
@@ -64,11 +65,12 @@ def program_days() -> list[dict]:
 # --- actual training ---------------------------------------------------------
 
 def _history(first: date, last: date) -> dict[date, dict]:
-    """What was really done, per date: {strength: minutes|None, cardio: [(sport, min)], walk: min}."""
+    """What was really done, per date: {strength: minutes|None, cardio: [(sport, min)], brief: [...], walk: min}.
+    Strength minutes of 0 mean "done, duration unknown"; `brief` cardio is shown but never counted."""
     out: dict[date, dict] = {}
 
     def slot(iso: str) -> dict:
-        return out.setdefault(date.fromisoformat(iso), {"strength": None, "cardio": [], "walk": 0})
+        return out.setdefault(date.fromisoformat(iso), {"strength": None, "cardio": [], "brief": [], "walk": 0})
 
     span = (first.isoformat(), last.isoformat())
     for r in db._qa("SELECT substr(start_time_local, 1, 10) AS day, sport, duration_s FROM garmin_activities "
@@ -78,26 +80,71 @@ def _history(first: date, last: date) -> dict[date, dict]:
             day["strength"] = (day["strength"] or 0) + minutes
         elif r["sport"] in WALK_SPORTS:
             day["walk"] += minutes
-        elif minutes >= COUNTED_MIN:
-            day["cardio"].append((r["sport"], minutes))
-    for r in db._qa("SELECT date, SUM(duration_min) AS m FROM gym_sessions "
-                    "WHERE date BETWEEN ? AND ? GROUP BY date", span):
+        else:
+            day["cardio" if minutes >= COUNTED_MIN else "brief"].append((r["sport"], minutes))
+    for r in db._qa("SELECT date, SUM(duration_min) AS m, SUM(COALESCE(duration_min, 0) = 0) AS unknown "
+                    "FROM gym_sessions WHERE date BETWEEN ? AND ? GROUP BY date", span):
         day = slot(r["date"])
-        if day["strength"] is None:  # a Garmin strength activity is the same session
-            day["strength"] = r["m"] or 0
+        if day["strength"] is None:
+            day["strength"] = 0 if r["unknown"] else r["m"]
+        elif r["m"]:  # a Garmin strength activity is the same session: the longer record wins
+            day["strength"] = max(day["strength"], r["m"])
     return out
 
 
-def _actual_text(done: Optional[dict]) -> Optional[str]:
+def _did(done: Optional[dict], kind: str, planned: Optional[int]) -> bool:
+    """Whether what was recorded counts as the planned session (75% of its time, see readiness)."""
+    if not done:
+        return False
+    if kind == "strength":
+        return done["strength"] is not None and readiness.long_enough(done["strength"], planned)
+    if kind == "cardio":
+        return bool(done["cardio"]) and readiness.long_enough(sum(m for _, m in done["cardio"]), planned)
+    if kind == "walk":
+        return done["walk"] > 0 and readiness.long_enough(done["walk"], planned)
+    return True
+
+
+def _planned_minutes(day: date, kind: str, template: dict, deload: bool, override, travel: bool) -> Optional[int]:
+    """Planned length of a session of this kind on this day; None when unknown."""
+    if override and override["kind"] == kind:
+        return override["duration_min"]
+    if travel and kind in TRAINING:
+        return TRAVEL_MIN
+    if kind == "strength":
+        return DELOAD_STRENGTH_MIN if deload else STRENGTH_MIN
+    if kind != "cardio":
+        return None
+    slot = template.get(day)
+    if slot and slot["kind"] == "cardio":
+        return slot["minutes"]
+    # Done outside its slot: measured against the shortest session it could stand in for.
+    return min((s["minutes"] for s in template.values() if s["kind"] == "cardio"), default=None)
+
+
+def _too_short(planned: int) -> str:
+    needed = readiness.required_minutes(planned)
+    return tr(f" (za krótko, liczy się od {needed} min)", f" (too short, counts from {needed} min)")
+
+
+def _actual_text(done: Optional[dict], planned: Optional[dict] = None) -> Optional[str]:
+    """Strength, cycling, other cardio, then walks. `planned` = {kind: minutes} flags short sessions."""
     if not done:
         return None
+    planned = planned or {}
     parts = []
     if done["strength"] is not None:
         parts.append(tr("Siłownia", "Strength") + (f" {round(done['strength'])} min" if done["strength"] else ""))
-    for sport, minutes in done["cardio"]:
+        if not _did(done, "strength", planned.get("strength")):
+            parts[-1] += _too_short(planned["strength"])
+    cardio = sorted(done["cardio"] + done["brief"], key=lambda c: readiness.sport_rank(c[0]))
+    short = planned.get("cardio") and not _did(done, "cardio", planned["cardio"])
+    for i, (sport, minutes) in enumerate(cardio):
         label = (tr("Rower", "Ride") if "cycling" in sport or "biking" in sport
                  else tr("Bieg", "Run") if "running" in sport else "Cardio")
         parts.append(f"{label} {round(minutes)} min")
+        if short and i == len(cardio) - 1:
+            parts[-1] += _too_short(planned["cardio"])
     if done["walk"]:
         parts.append(tr("Spacer", "Walk") + f" {round(done['walk'])} min")
     return ", ".join(parts) or None
@@ -127,7 +174,8 @@ def _week_done(history: dict, start: date) -> tuple[int, float]:
     """(training days, cardio minutes) of one week."""
     days = [history.get(start + timedelta(days=i)) for i in range(7)]
     days = [d for d in days if d]
-    return (sum(d["strength"] is not None or bool(d["cardio"]) for d in days),
+    # Strength is measured against the deload length: the lowest bar, so this does not depend on itself.
+    return (sum(_did(d, "strength", DELOAD_STRENGTH_MIN) or bool(d["cardio"]) for d in days),
             sum(m for d in days for _, m in d["cardio"]))
 
 
@@ -136,6 +184,11 @@ def _streak(history: dict, before: date) -> int:
     while count < 52 and _week_done(history, before - timedelta(weeks=count + 1))[0] >= 2:
         count += 1
     return count
+
+
+def _is_deload(history: dict, ws: date, current: date) -> bool:
+    ahead = max(0, (ws - current).days // 7)
+    return (_streak(history, ws - timedelta(weeks=ahead)) + ahead) % DELOAD_EVERY == DELOAD_EVERY - 1
 
 
 def _spaced(picked: tuple, taken: list[date]) -> bool:
@@ -164,7 +217,7 @@ def _template(ws: date, current: date, settings: dict, rationale: list[str]) -> 
     history = _history(anchor - timedelta(weeks=53), anchor - timedelta(days=1))
 
     n_cardio, long_day = settings["cardio_per_week"], settings["long_weekday"]
-    deload = (_streak(history, anchor) + ahead) % DELOAD_EVERY == DELOAD_EVERY - 1
+    deload = _is_deload(history, ws, current)
     weeks = sorted(_week_done(history, anchor - timedelta(weeks=i))[1] for i in range(1, 5))
     baseline = sum(weeks[1:]) / 3  # drop the weakest week: one illness or deload should not reset progress
     floor = n_cardio * SESSION_MIN
@@ -180,7 +233,7 @@ def _template(ws: date, current: date, settings: dict, rationale: list[str]) -> 
                             "one set fewer in strength."))
 
     plan: dict[date, dict] = {}
-    previous = [d for d, v in history.items() if v["strength"] is not None and d < ws][-7:]
+    previous = sorted(d for d, v in history.items() if _did(v, "strength", DELOAD_STRENGTH_MIN) and d < ws)[-7:]
     preferred = {ws + timedelta(days=i) for i in settings["strength_weekdays"]}
     strength = _pick_strength(dates, settings["strength_per_week"], preferred, sorted(previous),
                               long_day if n_cardio else None)
@@ -226,6 +279,40 @@ def _template(ws: date, current: date, settings: dict, rationale: list[str]) -> 
     return plan, deload
 
 
+# --- counting done sessions --------------------------------------------------
+
+def _overrides(first: date, last: date) -> dict:
+    return {date.fromisoformat(r["date"]): r for r in db._qa(
+        "SELECT * FROM plan_overrides WHERE date BETWEEN ? AND ?", (first.isoformat(), last.isoformat()))}
+
+
+def strength_days(first: date, last: date) -> set[date]:
+    """Days whose strength session counts as done."""
+    current, travel = _monday(date.today()), db.get_config("mode", "normal") == "travel"
+    history = _history(_monday(first) - timedelta(weeks=53), last)
+    overrides, deloads, out = _overrides(first, last), {}, set()
+    for d, done in history.items():
+        if d < first or done["strength"] is None:
+            continue
+        ws = _monday(d)
+        if ws not in deloads:
+            deloads[ws] = _is_deload(history, ws, current)
+        planned = _planned_minutes(d, "strength", {}, deloads[ws], overrides.get(d), travel and ws == current)
+        if _did(done, "strength", planned):
+            out.add(d)
+    return out
+
+
+def cardio_days(ws: date) -> set[date]:
+    """Days of the week starting `ws` whose cardio counts as done."""
+    current = _monday(date.today())
+    travel = ws == current and db.get_config("mode", "normal") == "travel"
+    template, deload = _template(ws, current, load_settings(), [])
+    overrides = _overrides(ws, ws + timedelta(days=6))
+    return {d for d, done in _history(ws, ws + timedelta(days=6)).items()
+            if _did(done, "cardio", _planned_minutes(d, "cardio", template, deload, overrides.get(d), travel))}
+
+
 # --- week assembly -----------------------------------------------------------
 
 def _item(kind: str, title: str, detail: str = "", minutes: Optional[int] = None,
@@ -256,9 +343,9 @@ def _travel(kind: str) -> dict:
         return _item("strength", tr("Siła w delegacji", "Travel strength"),
                      tr("Bez sprzętu: przysiad bułgarski, pompki, wiosło z gumą, deska. 2-3 serie, zapas 2 powt.",
                         "No equipment: Bulgarian split squat, push-ups, band row, plank. 2-3 sets, 2 reps in reserve."),
-                     30)
+                     TRAVEL_MIN)
     return _item("cardio", tr("Lekkie cardio w delegacji", "Easy travel cardio"),
-                 tr("Marszobieg lub rower hotelowy, spokojnie.", "Run-walk or hotel bike, take it easy."), 30, 2)
+                 tr("Marszobieg lub rower hotelowy, spokojnie.", "Run-walk or hotel bike, take it easy."), TRAVEL_MIN, 2)
 
 
 # Stored overrides are kept in Polish; generated texts inside them are translated back on the way out.
@@ -305,19 +392,19 @@ def build_week(start: date) -> dict:
     rationale: list[str] = []
     template, deload = _template(ws, current, settings, rationale)
     history = _history(ws - timedelta(weeks=8), dates[-1])
-    overrides = {date.fromisoformat(r["date"]): r for r in db._qa(
-        "SELECT * FROM plan_overrides WHERE date BETWEEN ? AND ?", (ws.isoformat(), dates[-1].isoformat()))}
-
-    def did(day: date, kind: str) -> bool:
-        done = history.get(day)
-        if not done:
-            return False
-        if kind == "strength":
-            return done["strength"] is not None
-        return bool(done["cardio"]) if kind == "cardio" else done["walk"] > 0 if kind == "walk" else True
+    overrides = _overrides(ws, dates[-1])
+    travel = mode == "travel" and ws == current
 
     walks = [v["walk"] for d, v in history.items() if v["walk"] and ws - timedelta(days=28) <= d < ws]
     walk_min = int(5 * round(sum(walks) / len(walks) / 5)) if walks else None
+
+    def planned(day: date, kind: str) -> Optional[int]:
+        if kind == "walk" and not (day in overrides and overrides[day]["kind"] == "walk"):
+            return walk_min
+        return _planned_minutes(day, kind, template, deload, overrides.get(day), travel)
+
+    def did(day: date, kind: str) -> bool:
+        return _did(history.get(day), kind, planned(day, kind))
 
     # Sessions to show: past slots as planned, remaining ones trimmed to what is still missing.
     slots = {d: s for d, s in template.items() if d < today}
@@ -325,9 +412,13 @@ def build_week(start: date) -> dict:
     for kind in ("strength", "cardio"):
         done_days = [d for d in dates if d <= today and did(d, kind)]
         for d in done_days:
-            if template.get(d, {}).get("kind") != kind and d not in overrides:
+            if d in overrides:
+                continue
+            if template.get(d, {}).get("kind") != kind:
                 extra[d] = kind
-        moved = sum(1 for d in done_days if d in extra)
+            elif d == today:  # done as planned: stays on today's card instead of turning into a walk
+                slots[d], extra[d] = template[d], kind
+        moved = sum(1 for d in done_days if d in extra and template.get(d, {}).get("kind") != kind)
         for d in [d for d, s in slots.items() if s["kind"] == kind and not did(d, kind) and d not in overrides][:moved]:
             del slots[d]  # done on another day, so not "missed"
 
@@ -337,7 +428,7 @@ def build_week(start: date) -> dict:
         count = max(0, min(missing, len([d for d in upcoming if not did(d, kind)])))
         if kind == "strength":
             candidates = [d for d in dates if d >= today and d not in overrides and not did(d, kind)]
-            taken = sorted({d for d, v in history.items() if v["strength"] is not None} | set(fixed))
+            taken = sorted({d for d, v in history.items() if _did(v, "strength", DELOAD_STRENGTH_MIN)} | set(fixed))
             picked = _pick_strength(candidates, count, set(upcoming), taken,
                                     settings["long_weekday"] if settings["cardio_per_week"] else None)
             for d in picked:
@@ -375,7 +466,7 @@ def build_week(start: date) -> dict:
                         "Bulgarian split squat first. Leave 1-3 reps in reserve.")
             if deload or (returning and d >= today):
                 detail = tr("O jedną serię mniej, bez dokładania ciężaru.", "One set fewer, no added load.")
-            item = _item("strength", tr("Siłownia", "Strength") + f": {program_day['name']}", detail, 40 if deload else 50,
+            item = _item("strength", tr("Siłownia", "Strength") + f": {program_day['name']}", detail, DELOAD_STRENGTH_MIN if deload else STRENGTH_MIN,
                          day_id=program_day["id"])
         elif kind == "cardio":
             slot = slots.get(d)
@@ -420,12 +511,17 @@ def build_week(start: date) -> dict:
                     item["duration_min"] = max(20, int(5 * round((item["duration_min"] or 30) * 0.7 / 5)))
                     item["detail"] += tr(" Dziś krócej, w dolnej części strefy.",
                                          " Shorter today, in the lower part of the zone.")
+                    if _did(history.get(d), "cardio", item["duration_min"]):
+                        status = "done"  # long enough for the shortened session
                 else:
                     item["detail"] = tr("Dziś lżej: o jedną serię mniej, bez dokładania ciężaru.",
                                         "Easier today: one set fewer, no added load.")
 
+        limits = {k: planned(d, k) for k in TRAINING}
+        if item["kind"] in TRAINING:
+            limits[item["kind"]] = item["duration_min"]
         days.append({"date": d.isoformat(), **item, "status": status,
-                     "actual": _actual_text(history.get(d)) if d <= today else None,
+                     "actual": _actual_text(history.get(d), limits) if d <= today else None,
                      "overridden": bool(override)})
 
     if mode != "normal" and dates[-1] >= today:

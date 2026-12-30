@@ -17,6 +17,10 @@ public final class DemoDataSource: DataSource, @unchecked Sendable {
     private var editedMeals: [Int: [String: Any]] = [:]
     private var chatLog: [[String: Any]] = []
     private var nextID = 10_000
+    /// Saved demo keys: the value of a plain one, empty for a secret one (never kept).
+    private var keys: [String: String] = [:]
+    private var garmin = "idle"
+    private var fitatu = false
 
     public init(load: @escaping Loader = { name in
         Bundle.main.url(forResource: name, withExtension: nil).flatMap { try? Data(contentsOf: $0) }
@@ -56,8 +60,11 @@ public final class DemoDataSource: DataSource, @unchecked Sendable {
 
     private func respond(_ r: APIRequest) throws -> Data {
         let lang = AppLanguage.current.rawValue
-        if r.path == "/api/auth/status" { return try json(["authenticated": true, "mode": "open"] as [String: Any]) }
+        if r.path == "/api/auth/status" {
+            return try json(["authenticated": true, "mode": "open", "password": false, "providers": [String]()] as [String: Any])
+        }
         if r.path.hasPrefix("/api/auth/") { return try json(["ok": true]) }
+        if let answer = try connections(r) { return answer }
         if r.path == "/api/v2/report/doctor" {
             if let d = load("demo_report_doctor_\(lang).html") { return d }
             throw missing(r)
@@ -90,6 +97,44 @@ public final class DemoDataSource: DataSource, @unchecked Sendable {
         default: break
         }
         return try json(object)
+    }
+
+    // MARK: Keys and connections
+
+    private static let keyList: [(key: String, group: String, secret: Bool)] = [
+        ("ANTHROPIC_API_KEY", "ai", true), ("DEEPSEEK_API_KEY", "ai", true),
+        ("GARMIN_EMAIL", "garmin", false), ("GARMIN_PASSWORD", "garmin", true),
+        ("FITATU_EMAIL", "fitatu", false), ("FITATU_PASSWORD", "fitatu", true),
+        ("WITHINGS_CLIENT_ID", "withings", false), ("WITHINGS_CLIENT_SECRET", "withings", true),
+        ("GOOGLE_CLIENT_ID", "login", false), ("GOOGLE_CLIENT_SECRET", "login", true),
+        ("APPLE_CLIENT_ID", "login", false), ("APPLE_TEAM_ID", "login", false), ("APPLE_KEY_ID", "login", false),
+        ("APPLE_PRIVATE_KEY", "login", true), ("ALLOWED_EMAILS", "login", false),
+    ]
+
+    private func connections(_ r: APIRequest) throws -> Data? {
+        let body = r.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+        switch (r.method, r.path) {
+        case (_, "/api/v2/keys"):
+            for (key, value) in body["updates"] as? [String: String] ?? [:] {
+                let secret = Self.keyList.first { $0.key == key }?.secret ?? true
+                keys[key] = value.isEmpty ? nil : (secret ? "" : value)
+            }
+            let items = Self.keyList.map { item -> [String: Any] in
+                let saved: Any = keys[item.key] ?? NSNull()
+                return ["key": item.key, "group": item.group, "secret": item.secret, "set": keys[item.key] != nil,
+                        "value": item.secret ? NSNull() : saved, "preview": NSNull()]
+            }
+            return try json(["owner": true, "items": items] as [String: Any])
+        case ("POST", "/api/garmin/login"): garmin = "mfa_pending"
+        case ("POST", "/api/garmin/mfa"): garmin = "success"
+        case (_, "/api/garmin/status"): break
+        case ("POST", "/api/fitatu/login"): fitatu = true
+        case ("POST", "/api/fitatu/disconnect"): fitatu = false
+        case (_, "/api/fitatu/status"): return try json(["connected": fitatu])
+        case (_, "/api/withings/status"), (_, "/api/withings/disconnect"): return try json(["connected": false])
+        default: return nil
+        }
+        return try json(["status": garmin, "logged_in": garmin == "success"] as [String: Any])
     }
 
     private func day(_ object: [String: Any], date: String) -> [String: Any] {

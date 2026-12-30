@@ -53,3 +53,15 @@ To repo jest publiczne: cele, pomiary, zdrowie i decyzje osobiste tylko w `priva
 ## 2026-12-26 — gotowość po dzisiejszym treningu
 - Jeśli dziś była siłownia, mocny trening lub duże łączne obciążenie, gotowość ma maks. 40 i tytuł „Na dziś wystarczy”; regeneracja zostaje oceną z nocy.
 - Natywne Dziś pokazuje wszystkie dzisiejsze aktywności, nie tylko plan. Webowe Dziś: bez zmian w układzie.
+
+## 2026-12-30 — konta i profile
+- Tożsamość to zweryfikowany e-mail; lista dozwolonych: `OWNER_EMAIL` i `ALLOWED_EMAILS`. Właściciel zachowuje dotychczasowy układ plików (bez migracji).
+- Inne profile nigdy nie korzystają z kluczy właściciela.
+- Hasło wyłącza się dopiero po pierwszym udanym logowaniu właściciela przez Google/Apple (żeby literówka w kluczu nie odcięła dostępu).
+- Wdrożenie nigdy nie nadpisuje kluczy zapisanych na serwerze.
+
+## 2026-12-30 — profile i logowanie Google/Apple zamiast Cloudflare Access
+- Profil = zweryfikowany e-mail z listy dozwolonych; klucze i dane osobno dla każdego profilu; klucze ustawia się w Ustawieniach.
+- Hasło działa do pierwszego logowania właściciela przez Google/Apple. Cloudflare Access zdejmujemy dopiero po potwierdzonym logowaniu; tunel zostaje.
+- Trening zaliczony od 75% planowanego czasu; siłownia i rower przed spacerami.
+- Wdrożone 2026-12-30; Access jeszcze włączony.

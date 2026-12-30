@@ -42,7 +42,6 @@ export default function Exercises() {
                   <span className="grow">
                     <b>{e.name}</b>
                     <GarminLabel k={e.key} name={e.name} />
-                    <small>{e.muscles.join(", ") || (PATTERN[e.pattern] ?? e.pattern)}</small>
                     {!e.available && <span className="tag warn">{t("brak sprzętu")}</span>}
                   </span>
                   {e.best?.e1rm_kg != null && <em>{dec(e.best.e1rm_kg)} kg<small>{t("szac. maks")}</small></em>}

@@ -17,7 +17,7 @@ export interface Today {
   goal: { weight_kg: N; date: string | null; remaining_kg: N; eta_date: string | null; pace_kg_per_week: N };
   energy: {
     eaten_kcal: N; source: "app" | "fitatu" | null; protein_g: N; carbs_g: N; fat_g: N;
-    predicted_burn_kcal: N; burn_low: N; burn_high: N; burn_so_far_kcal: N; burn_override_kcal: N;
+    predicted_burn_kcal: N; burn_low: N; burn_high: N; burn_so_far_kcal: N; burn_override_kcal: N; burn_as_of: string | null; burn_resting_kcal: N;
     budget_kcal: N; remaining_kcal: N; protein_target_g: number; protein_remaining_g: N;
   };
   readiness: Readiness;
@@ -63,8 +63,8 @@ export interface Activity {
 }
 export interface Week {
   week_start: string;
-  days: { date: string; activities: number; minutes: N; load: N; strength: boolean }[];
-  minutes_total: N; z2_minutes: N; strength_sessions: N;
+  days: { date: string; activities: number; minutes: N; walk_minutes?: N; load: N; strength: boolean }[];
+  minutes_total: N; z2_minutes: N; strength_sessions: N; walk_minutes?: N; cardio_sessions?: number;
   target: { strength: number; cardio: number };
 }
 export interface Exercise {
@@ -204,6 +204,14 @@ export interface ExerciseGuide {
   setup: string | null; steps: string[]; mistakes: string[]; images: string[];
 }
 
+// ---- sign-in, per-profile keys and connections ----
+export type AuthProvider = "google" | "apple";
+export interface AuthStatus { authenticated: boolean; mode: "open" | "password" | "oauth"; password: boolean; providers: AuthProvider[]; email: string | null }
+export type KeyGroup = "ai" | "garmin" | "fitatu" | "withings" | "login";
+export interface KeyItem { key: string; group: KeyGroup; secret: boolean; set: boolean; value: string | null; preview: string | null }
+export interface KeysData { owner: boolean; items: KeyItem[] }
+export interface GarminStatus { status: "idle" | "in_progress" | "mfa_pending" | "success" | "error"; logged_in?: boolean; needs_mfa?: boolean; error?: string | null }
+
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
@@ -212,6 +220,17 @@ let onUnauthorized: () => void = () => {};
 export const setUnauthorizedHandler = (fn: () => void) => { onUnauthorized = fn; };
 
 export const MOCK = import.meta.env.DEV && import.meta.env.VITE_MOCK === "1";
+
+export type MovementPeriod = "week" | "month" | "year";
+export type MovementSummary = { steps: number | null; km: number | null; avg_steps: number | null; days: number; best: { date: string; steps: number } | null };
+export type Movement = {
+  period: MovementPeriod; offset: number; start: string; end: string;
+  today: { steps: number | null; km: number | null };
+  total: MovementSummary; previous: MovementSummary;
+  bars: { date: string; steps: number | null; km: number | null }[];
+  activities: { key: string; label: string; count: number; km: number; minutes: number }[];
+  has_older: boolean; activities_since: string | null;
+};
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   let status: number;
@@ -248,11 +267,24 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 const v2 = <T>(method: string, path: string, body?: unknown) => request<T>(method, `/api/v2${path}`, body);
 
 export const api = {
-  authStatus: () => request<{ authenticated: boolean; mode: string }>("GET", "/api/auth/status"),
+  authStatus: () => request<AuthStatus>("GET", "/api/auth/status"),
   login: (password: string) => request<{ ok: boolean }>("POST", "/api/auth/login", { password }),
   logout: () => request<{ ok: boolean }>("POST", "/api/auth/logout"),
 
+  keys: () => v2<KeysData>("GET", "/keys"),
+  saveKeys: (updates: Record<string, string>) => v2<KeysData>("PUT", "/keys", { updates }),
+  garminStatus: () => request<GarminStatus>("GET", "/api/garmin/status"),
+  // an empty body makes the server use the saved keys
+  garminLogin: () => request<GarminStatus>("POST", "/api/garmin/login", {}),
+  garminMfa: (code: string) => request<GarminStatus>("POST", "/api/garmin/mfa", { code }),
+  fitatuStatus: () => request<{ connected: boolean }>("GET", "/api/fitatu/status"),
+  fitatuLogin: () => request<{ ok: boolean }>("POST", "/api/fitatu/login", {}),
+  fitatuDisconnect: () => request<{ ok: boolean }>("POST", "/api/fitatu/disconnect"),
+  withingsStatus: () => request<{ connected: boolean }>("GET", "/api/withings/status"),
+  withingsDisconnect: () => request<{ ok: boolean }>("POST", "/api/withings/disconnect"),
+
   today: () => v2<Today>("GET", "/today"),
+  refreshToday: () => v2<{ refreshed: boolean }>("POST", "/today/refresh"),
   setBurn: (date: string, kcal: number | null) => v2("PUT", "/today/burn", { date, kcal }),
   weight: (days: number) => v2<WeightData>("GET", `/weight?days=${days}`),
   addWeight: (date: string, kg: number) => v2("POST", "/weight", { date, kg }),
@@ -302,6 +334,7 @@ export const api = {
   journalInsights: () => v2<{ items: JournalInsight[]; note: string }>("GET", "/journal/insights"),
   weeklyReport: (end?: string) => v2<WeeklyReport>("GET", `/report/weekly${end ? `?end=${end}` : ""}`),
   sleep: (days: number) => v2<SleepData>("GET", `/sleep?days=${days}`),
+  movement: (period: MovementPeriod, offset = 0) => v2<Movement>("GET", `/movement?period=${period}&offset=${offset}`),
   workouts: () => v2<{ items: Workout[] }>("GET", "/workouts?limit=20"),
   addWorkout: (w: Omit<Workout, "id" | "volume_kg">) => v2("POST", "/workouts", w),
   deleteWorkout: (id: number) => v2("DELETE", `/workouts/${id}`),

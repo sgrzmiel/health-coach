@@ -1,11 +1,10 @@
 import SwiftUI
 
 struct SettingsView: View {
-    @EnvironmentObject private var session: AppSession
-    @State private var confirmSignOut = false
-
     var body: some View {
         Screen(AppSection.settings.title) {
+            SettingsProfileCard()
+            SettingsKeysLinkCard()
             AsyncContent(load: { try await $0.goals() }) { goals, _ in
                 SettingsModeCard(mode: goals.mode)
                 SettingsParametersCard(goals: goals)
@@ -25,20 +24,36 @@ struct SettingsView: View {
             Card("Język / Language") {
                 LanguagePicker().labelsHidden().pickerStyle(.segmented)
             }
-            Card(tr("Połączenie", "Connection")) {
-                Text(session.isDemo ? tr("Tryb demo", "Demo mode") : session.serverText)
-                    .foregroundStyle(.secondary)
-                Button(session.isDemo ? tr("Zakończ demo", "Leave demo") : tr("Wyloguj", "Sign out")) {
-                    if !session.isDemo && TrainingDraftStore.shared.hasDraft(demo: false) {
-                        confirmSignOut = true
-                    } else {
-                        Task { await session.signOut() }
-                    }
+        }
+    }
+}
+
+private struct SettingsProfileCard: View {
+    @EnvironmentObject private var session: AppSession
+    @State private var confirmSignOut = false
+
+    private var account: String {
+        if session.isDemo { return tr("Tryb demo", "Demo mode") }
+        if let email = session.auth?.email { return email }
+        return session.auth?.mode == "open" ? tr("Bez logowania", "No sign-in") : tr("Zalogowano hasłem", "Signed in with password")
+    }
+
+    var body: some View {
+        Card(tr("Profil", "Profile")) {
+            Text(account).textSelection(.enabled)
+            if !session.isDemo {
+                Text(session.serverText).font(.footnote).foregroundStyle(.secondary)
+            }
+            Button(session.isDemo ? tr("Zakończ demo", "Leave demo") : tr("Wyloguj", "Sign out")) {
+                if !session.isDemo && TrainingDraftStore.shared.hasDraft(demo: false) {
+                    confirmSignOut = true
+                } else {
+                    Task { await session.signOut() }
                 }
-                .confirmationDialog(tr("Wylogować? Niezapisany trening przepadnie.", "Sign out? The unsaved workout will be lost."),
-                                    isPresented: $confirmSignOut, titleVisibility: .visible) {
-                    Button(tr("Wyloguj", "Sign out"), role: .destructive) { Task { await session.signOut() } }
-                }
+            }
+            .confirmationDialog(tr("Wylogować? Niezapisany trening przepadnie.", "Sign out? The unsaved workout will be lost."),
+                                isPresented: $confirmSignOut, titleVisibility: .visible) {
+                Button(tr("Wyloguj", "Sign out"), role: .destructive) { Task { await session.signOut() } }
             }
         }
     }
@@ -245,7 +260,7 @@ private struct SettingsModelCard: View {
                             .font(.footnote).foregroundStyle(.orange)
                     }
                     if !llm.available.deepseek {
-                        Text(tr("DeepSeek: brak klucza na serwerze.", "DeepSeek: no key on the server."))
+                        Text(tr("DeepSeek: brak klucza. Dodaj go w „Klucze i połączenia”.", "DeepSeek: no key. Add it under Keys & connections."))
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Divider()

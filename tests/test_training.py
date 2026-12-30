@@ -5,7 +5,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app import db
+from app import db, v2
 from app.v2 import readiness, training
 
 TODAY = date.today()
@@ -20,7 +20,7 @@ def temp_db(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "test.db")
     monkeypatch.setattr(db, "_conn", None)
     monkeypatch.setattr(training, "PROGRAM_PATH", tmp_path / "missing.json")
-    db.conn()
+    v2.init()
     yield
     db._conn.close()
 
@@ -94,6 +94,35 @@ def test_todays_strength_session_means_enough_for_today():
     result = readiness.assess(None)
     assert result["verdict"] == "rest" and result["title"] == "Na dziś wystarczy"
     assert result["reasons"][0].startswith("Dziś już: siłownia 60 min")
+
+
+def test_short_strength_session_is_not_done_and_does_not_end_the_day(client):
+    history()
+    daily(0)
+    garmin(1, 0, load=20)
+    db._q("UPDATE garmin_activities SET duration_s = 600 WHERE activity_id = 1")
+    assert readiness.assess(None)["title"] != "Na dziś wystarczy"
+    week = client.get("/api/v2/training/week").json()
+    assert week["strength_sessions"] == 0 and not any(d["strength"] for d in week["days"])
+    db._q("UPDATE garmin_activities SET training_load = 120 WHERE activity_id = 1")
+    assert readiness.assess(None)["title"] == "Na dziś wystarczy"  # a hard load still counts
+
+
+def test_manual_session_without_duration_counts(client):
+    client.post("/api/v2/workouts", json={"date": ago(0)})
+    assert client.get("/api/v2/training/week").json()["strength_sessions"] == 1
+
+
+def test_walks_do_not_inflate_training_and_come_last(client):
+    garmin(1, 0, sport="walking")
+    garmin(2, 0, sport="cycling")
+    garmin(3, 0)
+    assert [i["sport"] for i in client.get("/api/v2/activities").json()["items"]] == \
+        ["strength_training", "cycling", "walking"]
+    week = client.get("/api/v2/training/week").json()
+    today = week["days"][TODAY.weekday()]
+    assert (today["activities"], today["minutes"], today["walk_minutes"]) == (2, 120, 60)
+    assert (week["minutes_total"], week["walk_minutes"], week["cardio_sessions"], week["z2_minutes"]) == (120, 60, 1, 40)
 
 
 def test_reps_progress_before_weight(client):

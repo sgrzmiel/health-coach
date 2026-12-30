@@ -7,13 +7,16 @@ import threading
 from pathlib import Path
 from typing import Optional
 
+from . import profiles
+
 DB_PATH = Path(__file__).parent.parent / "health.db"
 ROOT = DB_PATH.parent
 
 class _Pool:
     """One connection per thread; a shared one breaks under concurrent requests."""
 
-    def __init__(self) -> None:
+    def __init__(self, path: Optional[Path] = None) -> None:
+        self.path = path  # None: the owner's DB_PATH
         self.local = threading.local()
         self.lock = threading.Lock()
         self.opened: list[sqlite3.Connection] = []
@@ -22,13 +25,16 @@ class _Pool:
         c = getattr(self.local, "conn", None)
         if c is None:
             with self.lock:
-                c = sqlite3.connect(str(DB_PATH), check_same_thread=False, isolation_level=None, timeout=15)
+                c = sqlite3.connect(str(self.path or DB_PATH), check_same_thread=False, isolation_level=None, timeout=15)
                 c.row_factory = sqlite3.Row
                 c.execute("PRAGMA journal_mode = WAL")
                 c.execute("PRAGMA foreign_keys = ON")
                 if not self.opened:
                     _ensure_schema(c)
-                    _seed_defaults(c)
+                    if self.path is None:
+                        _seed_defaults(c)
+                    else:
+                        _init_profile(c)
                 self.opened.append(c)
             self.local.conn = c
         return c
@@ -41,10 +47,25 @@ class _Pool:
 
 
 _conn: Optional[_Pool] = None
+_pools: dict[str, _Pool] = {}  # other profiles, one per database file
+_pools_lock = threading.Lock()
+
+
+def root() -> Path:
+    """Folder that stored relative paths (raw_path) of the current profile start from."""
+    return ROOT if profiles.is_owner() else profiles.root()
 
 
 def conn() -> sqlite3.Connection:
     global _conn
+    if not profiles.is_owner():
+        path = profiles.root() / "health.db"
+        with _pools_lock:
+            pool = _pools.get(str(path))
+            if pool is None:
+                path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                pool = _pools[str(path)] = _Pool(path)
+        return pool.get()
     if _conn is None:
         _conn = _Pool()
     return _conn.get()
@@ -66,6 +87,24 @@ _SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions (
     token       TEXT PRIMARY KEY,
     expires_at  TEXT NOT NULL
+);
+
+-- sign-in (used in the owner's database only); values named state/binding/code are hashes
+CREATE TABLE IF NOT EXISTS oauth_states (
+    state           TEXT PRIMARY KEY,
+    provider        TEXT NOT NULL,
+    binding         TEXT NOT NULL,
+    nonce           TEXT NOT NULL,
+    next            TEXT NOT NULL,
+    challenge       TEXT NOT NULL,
+    redirect_uri    TEXT NOT NULL,
+    expires_at      INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS oauth_codes (
+    code        TEXT PRIMARY KEY,
+    email       TEXT NOT NULL,
+    challenge   TEXT NOT NULL,
+    expires_at  INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS app_config (
@@ -212,6 +251,8 @@ CREATE INDEX IF NOT EXISTS idx_coach_responses_kind ON coach_responses(kind);
 
 
 _MIGRATIONS = [
+    "ALTER TABLE sessions ADD COLUMN email TEXT",
+    "ALTER TABLE garmin_daily_stats ADD COLUMN distance_m REAL",
     "ALTER TABLE garmin_daily_stats ADD COLUMN sleep_deep_s INTEGER",
     "ALTER TABLE garmin_daily_stats ADD COLUMN sleep_light_s INTEGER",
     "ALTER TABLE garmin_daily_stats ADD COLUMN sleep_rem_s INTEGER",
@@ -297,6 +338,18 @@ def _seed_defaults(c: sqlite3.Connection) -> None:
             "INSERT OR IGNORE INTO app_config (key, value) VALUES (?, ?)",
             (k, v),
         )
+
+
+def _init_profile(c: sqlite3.Connection) -> None:
+    """A new person's database: neutral defaults only, none of the owner's equipment or goals."""
+    from .v2 import GOAL_DEFAULTS
+    from .v2.schema import ensure
+
+    ensure(c)
+    skip = {"current_weight_kg", "goal_summary", "weekly_targets"}
+    values = {**{k: v for k, v in _DEFAULT_CONFIG.items() if k not in skip}, **GOAL_DEFAULTS, "targets_seeded": "1"}
+    for k, v in values.items():
+        c.execute("INSERT OR IGNORE INTO app_config (key, value) VALUES (?, ?)", (k, v))
 
 
 def get_config(key: str, default: Optional[str] = None) -> Optional[str]:

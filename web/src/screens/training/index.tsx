@@ -14,7 +14,7 @@ const SEGMENTS = [
   { value: "tydzien", label: t("Tydzień") },
   { value: "program", label: t("Program") },
   { value: "cwiczenia", label: t("Ćwiczenia") },
-  { value: "sprzet", label: t("Sprzęt") },
+  { value: "sprzet", label: t("Sprzęt##tab") },
   { value: "historia", label: t("Historia") },
 ];
 
@@ -37,7 +37,7 @@ export default function Training({ sub }: { sub: string }) {
   return (
     <div>
       <header className="top">
-        <div><p className="kicker">{t("Siła i kondycja")}</p><h1>{t("Trening")}</h1></div>
+        <h1>{t("Trening")}</h1>
         {draft && <button type="button" className="btn small primary" onClick={() => start(null)}><Icon name="play" size={13} />{t("W toku")}</button>}
       </header>
       <div className="seg-row">

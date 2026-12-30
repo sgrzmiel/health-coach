@@ -17,7 +17,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from .. import db, withings
+from .. import db, profiles, withings
 from . import i18n, push
 from .i18n import t, tr
 
@@ -572,7 +572,8 @@ def _pdf_path(name: str) -> Optional[Path]:
     base = Path(name or "").name  # never follow directories from stored data
     if not base.lower().endswith(".pdf"):
         return None
-    return next((d / base for d in _PDF_DIRS if (d / base).is_file()), None)
+    dirs = _PDF_DIRS if profiles.is_owner() else [profiles.root() / "docs" / "private" / d.name for d in _PDF_DIRS]
+    return next((d / base for d in dirs if (d / base).is_file()), None)
 
 
 @router.get("/labs/documents")

@@ -114,7 +114,7 @@ TARGET_TEXT = {
     "Siłownia 2 razy w tygodniu": "Strength training twice a week",
     "150 minut w strefie 2 tygodniowo": "150 minutes in zone 2 per week",
     "Półmaraton (długoterminowo)": "Half marathon (long term)",
-    "Spacery w strefie 2 też się liczą.": "Zone 2 walks count too.",
+    "Liczy się rower i inne cardio; spacery nie.": "Cycling and other cardio count; walks do not.",
     "Bez terminu. Dystans budować stopniowo.": "No deadline. Build the distance gradually.",
 }
 

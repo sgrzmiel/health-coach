@@ -26,6 +26,7 @@ public struct TrainingWeek: Codable, Hashable, Sendable {
         public var date: String
         public var activities: Int
         public var minutes: Double?
+        public var walk_minutes: Double?
         public var load: Double?
         public var strength: Bool
         public var id: String { date }
@@ -37,6 +38,8 @@ public struct TrainingWeek: Codable, Hashable, Sendable {
     public var week_start: String
     public var days: [DaySummary]
     public var minutes_total: Double?
+    public var walk_minutes: Double?
+    public var cardio_sessions: Int?
     public var z2_minutes: Double?
     public var strength_sessions: Int?
     public var target: Target

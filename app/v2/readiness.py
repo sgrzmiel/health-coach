@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from datetime import date, timedelta
 from typing import Optional
 
@@ -14,6 +15,8 @@ BASELINE_MIN_SAMPLES = 7
 HARD_LOAD = 100.0
 HARD_TRAINING_EFFECT = 3.5
 STRENGTH_SPORT = "strength_training"
+WALK_SPORTS = ("walking", "hiking", "casual_walking", "speed_walking")
+DONE_SHARE = 0.75  # a session shorter than this share of its planned time is not done
 
 TITLES = {
     "go": "Możesz trenować mocno",
@@ -21,6 +24,24 @@ TITLES = {
     "rest": "Dziś odpuść",
     "unknown": "Brak aktualnych danych",
 }
+
+
+def long_enough(minutes: Optional[float], planned: Optional[float]) -> bool:
+    """The 75% rule. An unknown duration or plan is never treated as too short."""
+    return not minutes or not planned or minutes >= DONE_SHARE * planned
+
+
+def required_minutes(planned: float) -> int:
+    return math.ceil(DONE_SHARE * planned)
+
+
+def sport_rank(sport: str) -> int:
+    """Display priority: strength, cycling, other cardio, walks."""
+    if sport == STRENGTH_SPORT:
+        return 0
+    if sport in WALK_SPORTS:
+        return 3
+    return 1 if any(word in sport for word in ("cycling", "biking", "bike", "ride")) else 2
 
 
 def parse_date(value: Optional[str]) -> date:
@@ -74,15 +95,20 @@ def _load_ratio(day: date) -> Optional[float]:
 
 def _trained_today(day: date) -> tuple[bool, list[str]]:
     """What was already done today: whether it counts as the day's training, and what it was."""
+    from . import plan  # plan imports this module
+
     acts = _activities(day, day)
-    names = {STRENGTH_SPORT: tr("siłownia", "strength"), "walking": tr("spacer", "walk"),
-             "running": tr("bieg", "run"), "cycling": tr("rower", "ride")}
+    names = {STRENGTH_SPORT: tr("siłownia", "strength"), "running": tr("bieg", "run"),
+             "cycling": tr("rower", "ride")}
     done = [f"{names.get(a['sport'], a['sport'].replace('_', ' '))} {round((a['duration_s'] or 0) / 60)} min"
-            for a in acts]
-    strength = any(a["sport"] == STRENGTH_SPORT for a in acts)
-    if not strength and db._qone("SELECT 1 FROM gym_sessions WHERE date = ?", (day.isoformat(),)):
-        strength = True
-        done.append(tr("siłownia", "strength"))
+            for a in sorted(acts, key=lambda a: sport_rank(a["sport"])) if a["sport"] not in WALK_SPORTS]
+    logged = bool(db._qone("SELECT 1 FROM gym_sessions WHERE date = ?", (day.isoformat(),)))
+    if logged and not any(a["sport"] == STRENGTH_SPORT for a in acts):
+        done.insert(0, tr("siłownia", "strength"))
+    walked = [a["duration_s"] or 0 for a in acts if a["sport"] in WALK_SPORTS]
+    if walked:
+        done.append(tr("spacer", "walk") + f" {round(sum(walked) / 60)} min")
+    strength = day in plan.strength_days(day, day)  # a too short session does not count
     load = sum(a["training_load"] or 0 for a in acts)
     hard = any((a["training_effect_aerobic"] or 0) >= HARD_TRAINING_EFFECT for a in acts)
     return strength or hard or load >= HARD_LOAD, done

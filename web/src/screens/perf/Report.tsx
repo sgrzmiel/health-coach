@@ -50,7 +50,7 @@ export default function Report() {
               </Card>
             )}
             <dl className="report-grid">
-              {stats.map(([k, v, sub]) => <div key={k} className="card"><dt>{k}</dt><dd>{v}</dd><small>{sub}</small></div>)}
+              {stats.filter(([, v]) => v !== "–").map(([k, v, sub]) => <div key={k} className="card"><dt>{k}</dt><dd>{v}</dd><small>{sub}</small></div>)}
             </dl>
           </div>
           <div className="col">

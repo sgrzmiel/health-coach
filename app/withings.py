@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import os
 import secrets
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 import httpx
 
-from . import db
+from . import db, profiles
 
 AUTHORIZE_URL = "https://account.withings.com/oauth2_user/authorize2"
 TOKEN_URL = "https://wbsapi.withings.net/v2/oauth2"
@@ -20,32 +21,48 @@ SCOPE = "user.metrics"
 MEASURE_TYPES = "1,6,8,76,77"
 TYPE_NAMES = {1: "weight_kg", 6: "fat_pct", 8: "fat_mass_kg", 76: "muscle_mass_kg", 77: "water_pct"}
 
-_state_token: Optional[str] = None
+STATE_TTL = 600
+_states: dict[str, tuple[float, Optional[str]]] = {}  # OAuth state -> (expiry, profile)
 
 
 def _creds() -> tuple[str, str]:
-    cid = (os.environ.get("WITHINGS_CLIENT_ID") or "").strip()
-    sec = (os.environ.get("WITHINGS_CLIENT_SECRET") or "").strip()
+    cid = profiles.key("WITHINGS_CLIENT_ID")
+    sec = profiles.key("WITHINGS_CLIENT_SECRET")
     if not cid or not sec:
-        raise RuntimeError("Withings client_id / client_secret missing in .env")
+        raise RuntimeError("Withings client_id / client_secret missing in Settings")
     return cid, sec
 
 
-def authorize_url() -> str:
-    global _state_token
+def redirect_uri() -> str:
+    explicit = os.environ.get("WITHINGS_REDIRECT_URI", "").strip()
+    public = os.environ.get("PUBLIC_URL", "").strip().rstrip("/")
+    return explicit or (f"{public}/api/withings/callback" if public else REDIRECT_URI)
+
+
+def authorize_url() -> tuple[str, str]:
+    """(URL, state). The caller binds the state to the browser with a cookie."""
     cid, _ = _creds()
-    _state_token = secrets.token_urlsafe(16)
-    params = {"response_type": "code", "client_id": cid, "state": _state_token, "scope": SCOPE, "redirect_uri": REDIRECT_URI}
-    return str(httpx.URL(AUTHORIZE_URL).copy_with(params=params))
+    now = time.time()
+    for old in [s for s, (expires, _) in _states.items() if expires < now]:
+        _states.pop(old, None)
+    state = secrets.token_urlsafe(16)
+    _states[state] = (now + STATE_TTL, profiles.current())
+    params = {"response_type": "code", "client_id": cid, "state": state, "scope": SCOPE, "redirect_uri": redirect_uri()}
+    return str(httpx.URL(AUTHORIZE_URL).copy_with(params=params)), state
 
 
 def handle_callback(code: str, state: str) -> dict:
-    global _state_token
-    if not _state_token or state != _state_token:
+    """The callback is public: the state says whose account is being connected."""
+    expires, pid = _states.pop(state, (0.0, None))
+    if expires < time.time():
         raise RuntimeError("Invalid OAuth state (CSRF check). Restart the connection.")
-    _state_token = None
+    with profiles.use(pid):
+        return _connect(code)
+
+
+def _connect(code: str) -> dict:
     cid, sec = _creds()
-    r = httpx.post(TOKEN_URL, data={"action": "requesttoken", "grant_type": "authorization_code", "client_id": cid, "client_secret": sec, "code": code, "redirect_uri": REDIRECT_URI}, timeout=30.0)
+    r = httpx.post(TOKEN_URL, data={"action": "requesttoken", "grant_type": "authorization_code", "client_id": cid, "client_secret": sec, "code": code, "redirect_uri": redirect_uri()}, timeout=30.0)
     payload = r.json()
     if payload.get("status") != 0:
         raise RuntimeError(f"Withings token exchange failed: {payload}")

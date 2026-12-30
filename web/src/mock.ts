@@ -13,6 +13,13 @@ const empty = scenario === "empty";
 const gap = scenario === "stale" ? 26 : 0;
 let authed = scenario !== "login";
 
+const keys: T.KeyItem[] = ([
+  ["ANTHROPIC_API_KEY", "ai", true], ["DEEPSEEK_API_KEY", "ai", true], ["GARMIN_EMAIL", "garmin", false], ["GARMIN_PASSWORD", "garmin", true],
+  ["FITATU_EMAIL", "fitatu", false], ["FITATU_PASSWORD", "fitatu", true], ["WITHINGS_CLIENT_ID", "withings", false], ["WITHINGS_CLIENT_SECRET", "withings", true],
+  ["GOOGLE_CLIENT_ID", "login", false], ["GOOGLE_CLIENT_SECRET", "login", true], ["APPLE_CLIENT_ID", "login", false], ["APPLE_TEAM_ID", "login", false],
+  ["APPLE_KEY_ID", "login", false], ["APPLE_PRIVATE_KEY", "login", true], ["ALLOWED_EMAILS", "login", false],
+] as const).map(([key, group, secret]) => ({ key, group, secret, set: false, value: null, preview: null }));
+
 const day = (offset: number) => {
   const d = new Date();
   d.setDate(d.getDate() - offset);
@@ -100,7 +107,7 @@ function todayData(): T.Today {
     energy: {
       eaten_kcal: eaten, source: eaten == null ? null : "app", protein_g: protein, carbs_g: eaten == null ? null : 95, fat_g: eaten == null ? null : 18,
       predicted_burn_kcal: burn, burn_low: burn == null ? null : burn - 180, burn_high: burn == null ? null : burn + 190,
-      burn_so_far_kcal: burn == null ? null : 1840, burn_override_kcal: burnOverride, budget_kcal: budget,
+      burn_so_far_kcal: burn == null ? null : 1840, burn_override_kcal: burnOverride, burn_as_of: null, burn_resting_kcal: null, budget_kcal: budget,
       remaining_kcal: budget == null ? null : budget - (eaten ?? 0), protein_target_g: Number(goals.protein_target_g),
       protein_remaining_g: protein == null ? null : Math.max(0, Number(goals.protein_target_g) - protein),
     },
@@ -129,7 +136,7 @@ export async function mockRequest(method: string, path: string, body?: unknown):
   const b = (body ?? {}) as Record<string, any>;
   const id = Number(p.split("/").pop());
 
-  if (p === "/api/auth/status") return ok({ authenticated: authed, mode: "password" });
+  if (p === "/api/auth/status") return ok({ authenticated: authed, mode: "password", password: true, providers: ["google", "apple"], email: authed ? "demo@example.com" : null });
   if (p === "/api/auth/login") {
     if (b.password !== "demo") return { status: 401, data: { detail: "bad password" } };
     authed = true;
@@ -137,6 +144,17 @@ export async function mockRequest(method: string, path: string, body?: unknown):
   }
   if (p === "/api/auth/logout") { authed = false; return ok(); }
   if (!authed) return { status: 401, data: { detail: "Wymagane logowanie" } };
+  if (p === "/keys") {
+    for (const [key, value] of Object.entries((b.updates ?? {}) as Record<string, string>)) {
+      const item = keys.find((k) => k.key === key)!;
+      Object.assign(item, { set: !!value, value: item.secret || !value ? null : value, preview: item.secret && value ? value.slice(-4) : null });
+    }
+    return ok({ owner: true, items: keys });
+  }
+  if (p === "/api/garmin/status") return ok({ status: "idle", logged_in: false });
+  if (p === "/api/garmin/login") return ok({ status: "mfa_pending", needs_mfa: true });
+  if (p === "/api/garmin/mfa") return ok({ status: "success" });
+  if (p === "/api/fitatu/status" || p === "/api/withings/status") return ok({ connected: false });
 
   const handled = gym(method, url, p, b) ?? performanceMock(method, url, p, b);
   if (handled) return handled;

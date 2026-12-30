@@ -8,7 +8,6 @@ Providers (auto-detected):
 from __future__ import annotations
 
 import json
-import os
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional, Type, TypeVar
@@ -16,26 +15,24 @@ from typing import Optional, Type, TypeVar
 import httpx
 from pydantic import BaseModel, Field
 
-from . import db, equipment, gym, fitatu
+from . import db, equipment, gym, fitatu, profiles
 from .v2 import i18n
 from .garmin import sync as garmin_sync
 
 PROMPT_DIR = Path(__file__).parent.parent / "prompts"
 DAY_NAMES_PL = ["Pn", "Wt", "Sr", "Cz", "Pt", "So", "Nd"]
 
-_PROFILE: str = ""
-_PROFILE_MTIME: float = 0.0
+_PROFILES: dict[Path, tuple[float, str]] = {}  # per file, so profiles never share text
 
 
 def _profile() -> str:
-    global _PROFILE, _PROFILE_MTIME
-    p = PROMPT_DIR / "profile.md"
-    if p.exists():
-        mtime = p.stat().st_mtime
-        if mtime != _PROFILE_MTIME:
-            _PROFILE = p.read_text()
-            _PROFILE_MTIME = mtime
-    return _PROFILE
+    p = profiles.owned(PROMPT_DIR / "profile.md", "profile.md")
+    if not p.exists():
+        return ""
+    mtime = p.stat().st_mtime
+    if p not in _PROFILES or _PROFILES[p][0] != mtime:
+        _PROFILES[p] = (mtime, p.read_text())
+    return _PROFILES[p][1]
 
 
 def _system(prompt_file: str) -> str:
@@ -121,7 +118,7 @@ def _use_anthropic() -> bool:
     if provider == "anthropic":
         return True
     # auto: use anthropic only if key is set
-    return bool((os.environ.get("ANTHROPIC_API_KEY") or "").strip())
+    return bool(profiles.key("ANTHROPIC_API_KEY"))
 
 
 def _get_model() -> str:
@@ -133,7 +130,7 @@ def _get_model() -> str:
 
 
 def _ollama_base() -> str:
-    return (os.environ.get("OLLAMA_BASE_URL") or db.get_config("ollama_base_url") or "http://localhost:11434").rstrip("/")
+    return (profiles.key("OLLAMA_BASE_URL") or db.get_config("ollama_base_url") or "http://localhost:11434").rstrip("/")
 
 
 # ---------------------------------------------------------------------------
@@ -150,7 +147,9 @@ def _chat(system: str, user: str, schema: Type[T], max_tokens: int = 4096, high_
 def _chat_anthropic(system: str, user: str, schema: Type[T], max_tokens: int, high_effort: bool) -> T:
     import anthropic as _anthropic
 
-    key = os.environ["ANTHROPIC_API_KEY"].strip()
+    key = profiles.key("ANTHROPIC_API_KEY")
+    if not key:  # an empty key would make the SDK read the owner's from the environment
+        raise RuntimeError("ANTHROPIC_API_KEY missing")
     client = _anthropic.Anthropic(api_key=key)
     model = db.get_config("claude_model") or "claude-sonnet-4-6"
 

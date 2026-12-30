@@ -154,6 +154,11 @@ class Prediction:
     so_far: Optional[float]
 
 
+def resting_forecast(current: BurnDay) -> float:
+    """What the watch projects: burn so far plus resting energy until midnight, no further activity."""
+    return current.total + current.bmr / current.hours * (24 - current.hours)
+
+
 def predict_burn(target: date, days: list[BurnDay]) -> Optional[Prediction]:
     """Total expenditure for `target`.
 

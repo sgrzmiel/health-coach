@@ -8,13 +8,12 @@ Every provider returns the same structured object (ChatOutput).
 from __future__ import annotations
 
 import json
-import os
 from typing import Literal, Optional
 
 import httpx
 from pydantic import BaseModel, ValidationError
 
-from .. import db
+from .. import db, profiles
 from .i18n import tr
 
 PROVIDERS = ("auto", "anthropic", "deepseek", "ollama")
@@ -97,7 +96,7 @@ OUTPUT_SCHEMA = _obj({
 
 
 def _env(key: str) -> str:
-    return (os.environ.get(key) or "").strip()
+    return profiles.key(key)  # never the owner's keys for another profile
 
 
 def configured_provider() -> str:
