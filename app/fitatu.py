@@ -19,7 +19,7 @@ from typing import Any, Optional
 
 import httpx
 
-from . import db
+from . import db, vault
 
 BASE_URL = "https://pl-pl.fitatu.com/api"
 
@@ -49,13 +49,17 @@ def _save_tokens(access_token: str, user_id: str, refresh_token: Optional[str] =
     db._q(
         "INSERT INTO fitatu_tokens (id, access_token, refresh_token, user_id) VALUES (1, ?, ?, ?) "
         "ON CONFLICT(id) DO UPDATE SET access_token=excluded.access_token, refresh_token=excluded.refresh_token, user_id=excluded.user_id",
-        (access_token, refresh_token, user_id),
+        (vault.encrypt(access_token), vault.encrypt(refresh_token) if refresh_token else refresh_token, user_id),
     )
 
 
 def _load_tokens() -> Optional[dict]:
     row = db._qone("SELECT * FROM fitatu_tokens WHERE id = 1")
-    return dict(row) if row else None
+    if not row:
+        return None
+    refresh = row["refresh_token"]
+    return {**dict(row), "access_token": vault.decrypt(row["access_token"]),
+            "refresh_token": vault.decrypt(refresh) if refresh else refresh}
 
 
 def is_connected() -> bool:

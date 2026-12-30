@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from . import profiles
+from . import profiles, vault
 from .v2.i18n import tr
 
 router = APIRouter()
@@ -81,6 +81,8 @@ def put_keys(body: Updates) -> dict:
         value = value.strip()
         if len(value) > 4000:
             raise HTTPException(400, tr("Za długa wartość.", "Value is too long."))
+        if value.startswith(vault.PREFIX):
+            raise HTTPException(400, tr("Nieprawidłowa wartość.", "Invalid value."))
         if name in profiles.MULTILINE:
             value = _private_key(value) if value else ""
         elif any(not c.isprintable() for c in value):

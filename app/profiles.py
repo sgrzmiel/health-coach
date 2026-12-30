@@ -21,6 +21,8 @@ from typing import Iterator, Optional
 from dotenv import dotenv_values
 from dotenv.parser import parse_stream
 
+from . import vault
+
 ROOT = Path(__file__).parent.parent
 PROFILES_DIR = ROOT / "profiles"
 ENV_PATH = ROOT / ".env"  # the owner's keys and the server-wide configuration
@@ -126,7 +128,7 @@ def read_env(path: Path) -> dict[str, str]:
 def key(name: str) -> str:
     """A key of the current profile. Other profiles never fall back to the owner's keys."""
     value = os.environ.get(name, "") if is_owner() else read_env(env_file()).get(name, "")
-    value = value.strip()
+    value = vault.decrypt(value.strip()).strip()
     return value.replace("\\n", "\n") if name in MULTILINE else value
 
 
@@ -139,7 +141,14 @@ def _line(name: str, value: str) -> str:
 def write_env(updates: dict[str, str]) -> None:
     """Set keys of the current profile. "" stays as an empty line, so a deploy cannot bring it back."""
     values = {k: (v.replace("\r\n", "\n").replace("\n", "\\n") if k in MULTILINE else v) for k, v in updates.items()}
-    path = env_file()
+    rewrite_env(env_file(), {k: vault.encrypt(v) if k in vault.SECRET_KEYS else v for k, v in values.items()})
+    if is_owner():
+        for k, v in values.items():
+            os.environ[k] = v  # in memory: plain text
+
+
+def rewrite_env(path: Path, values: dict[str, str]) -> None:
+    """Replace these keys in an env file, atomically; other lines stay as they are."""
     with _env_lock:
         text = path.read_text() if path.exists() else ""
         out, written = [], set()
@@ -160,6 +169,3 @@ def write_env(updates: dict[str, str]) -> None:
         with os.fdopen(fd, "w") as f:
             f.write(body)
         os.replace(tmp, path)
-        if is_owner():
-            for k, v in values.items():
-                os.environ[k] = v

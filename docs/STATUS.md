@@ -30,3 +30,7 @@ Szczegóły osobiste: `private/STATUS-full.md` (poza gitem).
 ## Konta i profile (backend)
 - Logowanie Google/Apple, osobne dane i klucze dla każdego profilu, `GET/PUT /api/v2/keys`; testy w `tests/test_accounts.py`.
 - Niesprawdzone z prawdziwym Google i Apple; niewdrożone. Na serwerze: `OWNER_EMAIL`, `PUBLIC_URL`, klucze w Ustawieniach, potem można zdjąć Cloudflare Access.
+
+## Szyfrowanie sekretów
+- Gotowe w kodzie i plikach wdrożenia, z testami; jeszcze niewdrożone.
+- Po wdrożeniu: zapisać kopię klucza z serwera w menedżerze haseł i sprawdzić logowanie Google.

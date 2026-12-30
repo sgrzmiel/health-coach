@@ -17,7 +17,7 @@ from pydantic import BaseModel
 
 load_dotenv()
 
-from . import auth, coach, db, equipment, fitatu, gym, keys, oauth, profiles, withings
+from . import auth, coach, db, equipment, fitatu, gym, keys, oauth, profiles, vault, withings
 from . import settings as settings_module
 from . import v2
 from .v2 import i18n, scheduler
@@ -36,6 +36,7 @@ settings_module.sync_env_from_disk()
 
 @asynccontextmanager
 async def _lifespan(_: FastAPI):
+    vault.migrate()  # encrypts plain-text secrets; a wrong or missing key stops the start
     task = asyncio.create_task(scheduler.loop(v2_core.post_sync)) if scheduler.enabled() else None
     yield
     if task:

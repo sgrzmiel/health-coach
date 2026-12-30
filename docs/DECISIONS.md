@@ -65,3 +65,8 @@ To repo jest publiczne: cele, pomiary, zdrowie i decyzje osobiste tylko w `priva
 - Hasło działa do pierwszego logowania właściciela przez Google/Apple. Cloudflare Access zdejmujemy dopiero po potwierdzonym logowaniu; tunel zostaje.
 - Trening zaliczony od 75% planowanego czasu; siłownia i rower przed spacerami.
 - Wdrożone 2026-12-30; po potwierdzonym logowaniu Google Access usunięty tego samego dnia.
+
+## 2026-12-30 — szyfrowanie sekretów w spoczynku
+- Sekrety w `.env`/`profile.env` i tokeny Withings/Fitatu w bazie: AES-256-GCM (`app/vault.py`). Klucz główny poza katalogiem apki; bez klucza (dev, testy) jak dotąd.
+- Zły lub brakujący klucz zatrzymuje start i niczego nie nadpisuje.
+- Pliki tokenów Garmina zostają jawne: zapisuje i odświeża je biblioteka `garminconnect`.

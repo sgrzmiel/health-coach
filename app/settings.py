@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from typing import Any
 
-from . import db, profiles
+from . import db, profiles, vault
 
 # Keys of the owner's .env that are refreshed into the process environment at start.
 ENV_KEYS = {
@@ -37,7 +37,7 @@ def sync_env_from_disk() -> None:
         if k not in ENV_KEYS:
             continue
         if v.strip() or not os.environ.get(k, "").strip():
-            os.environ[k] = v.strip()
+            os.environ[k] = vault.decrypt(v.strip())
 
 
 def get_status() -> dict[str, Any]:

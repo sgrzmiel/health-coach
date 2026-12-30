@@ -10,7 +10,7 @@ from typing import Any, Optional
 
 import httpx
 
-from . import db, profiles
+from . import db, profiles, vault
 
 AUTHORIZE_URL = "https://account.withings.com/oauth2_user/authorize2"
 TOKEN_URL = "https://wbsapi.withings.net/v2/oauth2"
@@ -78,13 +78,16 @@ def _save_tokens(body: dict) -> None:
     expires_at = (datetime.now(timezone.utc) + timedelta(seconds=expires_in - 60)).isoformat()
     db._q(
         "INSERT INTO withings_tokens (id, access_token, refresh_token, expires_at, userid) VALUES (1, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET access_token=excluded.access_token, refresh_token=excluded.refresh_token, expires_at=excluded.expires_at, userid=excluded.userid",
-        (access, refresh, expires_at, userid),
+        (vault.encrypt(access), vault.encrypt(refresh), expires_at, userid),
     )
 
 
 def _load_tokens() -> Optional[dict]:
     row = db._qone("SELECT * FROM withings_tokens WHERE id = 1")
-    return dict(row) if row else None
+    if not row:
+        return None
+    return {**dict(row), "access_token": vault.decrypt(row["access_token"]),
+            "refresh_token": vault.decrypt(row["refresh_token"])}
 
 
 def is_connected() -> bool:

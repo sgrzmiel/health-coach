@@ -186,6 +186,14 @@ never `os.environ`: other profiles must not fall back to the owner's keys. New p
 - `POST /api/auth/exchange {code, verifier}` -> `{ok: true}` and the session cookie.
 - `POST /api/auth/login {password}`, `POST /api/auth/logout`.
 
+### Secrets at rest
+`app/vault.py`: secret values in `.env` / `profile.env` (`SECRET_KEYS`) and the Withings/Fitatu tokens in every
+profile database are stored as `enc:v1:...` (AES-256-GCM). Master key: `HC_SECRET_KEY` or `HC_SECRET_KEY_FILE`,
+outside the app directory (server: `secret.key` next to `compose.yml`, mounted read-only). No key = plain text.
+Plain values are still read and get encrypted at the next start (`vault.migrate()`); a wrong or missing key stops
+the start and changes nothing. New secrets: add the name to `SECRET_KEYS`. Not encrypted: Garmin token files
+(written and refreshed by `garminconnect`), health data, e-mails and client IDs.
+
 Sessions: owner database, token stored hashed, 30 days, `Secure` over https. A provider is offered when
 `OWNER_EMAIL` and all its keys are set. Password login works until the owner's first successful Google/Apple
 sign-in (file `.oauth_confirmed`); `ALLOW_PASSWORD_LOGIN=1` turns it back on. "open" (nothing configured)
