@@ -123,6 +123,19 @@ Metrics: `weight_kg, fat_pct, e1rm:<exercise key>, strength_per_week, z2_min_per
 `GET /workout/next?day_id=&focus=full|no_legs|upper|legs|core|short|light` (default `full`; unknown -> 400).
 Response adds `focus`, `focus_options:[{key,label}]`, `focus_note:string|null`. Saving uses `POST /workouts` unchanged.
 
+### training rules
+- A session counts from 75% of its planned time; priority: strength, cycling, other cardio, walks.
+- The day after any strength session is a rest day: no strength and no cardio, the dog walk stays. `Readiness` adds
+  `next_verdict` (recovery apart from yesterday's and today's sessions) so next-time targets are still shown.
+- Micro-progression: a load step once the top of the rep range is reached, otherwise at least one rep (or 5 s) more;
+  after 3 unchanged sessions one extra set (max 5). No progression on low readiness or after a 14-day break.
+
+### workout reviews (`app/v2/reviews.py`)
+`GET /reviews?days=14` → `{items:[{key, date, sport, title, minutes, text|null, created_at|null}]}` (walks excluded).
+`POST /reviews {key}` asks the model again; the only way a stored text changes.
+After a sync or a saved workout, today's and yesterday's workouts without a text are assessed in the background
+(table `workout_reviews`; needs a configured model).
+
 ### sleep (`app/v2/sleep.py`)
 `GET /sleep?days=30` → `{last: Night|null, avg_7d: Agg|null, baseline_28d: Agg|null, debt_h_7d: number|null, need_h: number,
  regularity: {bed_std_min, wake_std_min, avg_bed, avg_wake}|null, insights:[{title, body, tone:"good"|"neutral"|"warn"}], nights: Night[]}`

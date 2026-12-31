@@ -75,3 +75,4 @@ To repo jest publiczne: cele, pomiary, zdrowie i decyzje osobiste tylko w `priva
 
 - Ocena treningu jest zapisywana i nie odświeża się sama (koszt i stabilna treść). Starsze treningi tylko na żądanie.
 - Po siłowni następny dzień nie ma treningu, także cardio i ręcznych wpisów planu.
+- Mikroprogresja: każda propozycja idzie krok do przodu (powtórzenie, ciężar, a po zastoju seria); wyjątkiem jest słaba gotowość i powrót po przerwie.
