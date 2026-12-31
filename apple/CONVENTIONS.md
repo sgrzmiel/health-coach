@@ -1,6 +1,6 @@
 # Native app conventions (SwiftUI, iOS 17 + macOS 14)
 
-Thin client of the unchanged FastAPI backend. The web app (`web/`) runs in parallel: do not change `web/` or `app/` for the native app.
+Thin client of the FastAPI backend (`app/`). Web (`web/`) and native apps are developed together: a feature lands in the backend and both clients in one change.
 The repo is public: only synthetic data in code, fixtures and screenshots.
 
 ## Layout and file ownership

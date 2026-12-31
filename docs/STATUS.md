@@ -8,7 +8,7 @@
 - Przeprojektowane Dziś, Trening, Zdrowie (375×812, jasny i ciemny, PL/EN). Niesprawdzone na prawdziwym iPhonie.
 - Raport dla lekarza (`report.py`, przycisk w Zdrowiu): HTML A4 do druku/PDF. Działa po restarcie serwera; druk na iPhonie niesprawdzony.
 
-## Natywna apka iOS i macOS (`apple/`, gałąź feat/native-apps)
+## Natywna apka iOS i macOS (`apple/`)
 - SwiftUI, cienki klient tego samego API; apka webowa działa równolegle; w backendzie zmieniona tylko gotowość po dzisiejszym treningu. Tryb demo na syntetycznych danych.
 - Buduje się na symulator iOS i macOS; ekrany obejrzane na symulatorze (głównie PL, jasny).
 - Logowanie z Maca do serwera (Cloudflare Access i hasło) działa.
